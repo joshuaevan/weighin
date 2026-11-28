@@ -1,11 +1,15 @@
 <div align="center">
 
-# WeighIn
+<img src="brand/readme-banner.jpg" alt="WeighIn: Human judgment. Agent momentum." width="100%">
 
 **Your agents ask. You weigh in.**
 
 A decision inbox and decision log for AI coding agents.
-Works with Claude Code, Codex, Gemini CLI, Grok, Cursor, and anything else that speaks MCP.
+Works with Claude Code, Codex, Gemini and Antigravity CLI, Grok, Cursor, and anything else that speaks MCP.
+
+[![ci](https://github.com/joshuaevan/weighin/actions/workflows/ci.yml/badge.svg)](https://github.com/joshuaevan/weighin/actions/workflows/ci.yml)
+[![license](https://img.shields.io/badge/license-Apache--2.0-7950F2)](LICENSE)
+[![MCP](https://img.shields.io/badge/MCP-Streamable_HTTP-00BCEB)](https://modelcontextprotocol.io)
 
 [Quickstart](#quickstart) · [How it works](#how-it-works) · [Connect your agent](#connect-your-agent) · [Self-host](#self-host) · [API](#api)
 

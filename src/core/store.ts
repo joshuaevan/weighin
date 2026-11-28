@@ -466,7 +466,11 @@ export class Store {
       });
     }
     trail.push({ t: "question", text: q.prompt, by: s.model ?? undefined });
-    if (q.rec) trail.push({ t: "insight", text: `Agent recommended ${answerText(q, q.kind === "multi" || q.kind === "rank" ? [q.rec] : q.rec)}`, by: s.model ?? undefined });
+    if (q.rec) {
+      const rec =
+        q.kind === "multi" || q.kind === "rank" ? [q.rec] : q.kind === "matrix" ? { pick: q.rec } : q.kind === "yesno" ? q.rec === "true" : q.rec;
+      trail.push({ t: "insight", text: `Agent recommended ${answerText(q, rec)}`, by: s.model ?? undefined });
+    }
     trail.push({ t: "answer", text, hi: true, by: human });
     if (input.note) trail.push({ t: "insight", text: input.note, hi: true, by: human });
 

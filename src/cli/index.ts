@@ -7,6 +7,11 @@ import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { clientConfig, serverConfig } from "../core/config.ts";
 import { condenseTranscript } from "./transcript.ts";
+import { colorize, banner, paint, useColor } from "./brand.ts";
+
+const out = (text: string) => console.log(colorize(text));
+const help = () =>
+  console.log(useColor() ? banner("Your agents ask. You weigh in.") + "\n" + colorize(HELP.slice(HELP.indexOf("\n") + 1)) : HELP);
 
 const HELP = `weighin: your agents ask, you weigh in.
 
@@ -118,7 +123,8 @@ async function main() {
       });
       const { app } = createApp(cfg);
       serve({ fetch: app.fetch, port: cfg.port, hostname: cfg.host }, (info) => {
-        console.log(`weighin ${VERSION} on http://${cfg.host === "0.0.0.0" ? "localhost" : cfg.host}:${info.port}`);
+        if (useColor()) console.log(banner(`v${VERSION}`));
+        console.log(`${paint("cyan", "weighin")} ${VERSION} on ${paint("bold", `http://${cfg.host === "0.0.0.0" ? "localhost" : cfg.host}:${info.port}`)}`);
         console.log(`  db ${cfg.db} · auth ${cfg.token ? "token" : "OFF"} · extraction ${cfg.llm ? cfg.llm.model : "off"} · ntfy ${cfg.ntfyUrl ? "on" : "off"}`);
       });
       return;
@@ -129,26 +135,26 @@ async function main() {
     case "brief": {
       const { call, qs } = api();
       const p = str(flags.project) ?? (flags.session ? undefined : project());
-      console.log(await call("GET", `/api/brief${qs({ project: p, session: flags.session, q: flags.q, min: flags.min, ref: flags.ref, limit: flags.limit, format: "text" })}`));
+      out(await call("GET", `/api/brief${qs({ project: p, session: flags.session, q: flags.q, min: flags.min, ref: flags.ref, limit: flags.limit, format: "text" })}`));
       return;
     }
     case "answers": {
       const { call, qs } = api();
-      console.log(await call("GET", `/api/answers${qs({ session: flags.session, project: flags.project, peek: flags.peek, format: "text" })}`));
+      out(await call("GET", `/api/answers${qs({ session: flags.session, project: flags.project, peek: flags.peek, format: "text" })}`));
       return;
     }
     case "get": {
       const { call } = api();
       const id = pos[0];
       if (!id) throw new Error("usage: weighin get <D12|S4>");
-      console.log(await call("GET", `/api/${/^d/i.test(id) ? "decisions" : "sessions"}/${id}?format=text`));
+      out(await call("GET", `/api/${/^d/i.test(id) ? "decisions" : "sessions"}/${id}?format=text`));
       return;
     }
     case "ask": {
       const { call } = api();
       const body = JSON.parse(await readInput(pos[0]));
       body.project ??= project();
-      console.log(await call("POST", "/api/sessions?format=text", body));
+      out(await call("POST", "/api/sessions?format=text", body));
       return;
     }
     case "log": {
@@ -173,7 +179,7 @@ async function main() {
         body = JSON.parse(await readInput(pos[0]));
         body.project ??= project();
       }
-      console.log(await call("POST", "/api/decisions?format=text", body));
+      out(await call("POST", "/api/decisions?format=text", body));
       return;
     }
     case "capture": {
@@ -214,7 +220,7 @@ async function main() {
     case "help":
     case "--help":
     case "-h":
-      console.log(HELP);
+      help();
       return;
     case "--version":
     case "version":
@@ -222,7 +228,7 @@ async function main() {
       return;
     default:
       console.error(`Unknown command "${cmd}".\n`);
-      console.log(HELP);
+      help();
       process.exitCode = 2;
   }
 }

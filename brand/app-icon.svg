@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="WeighIn">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1E3FAE"/><stop offset="0.45" stop-color="#14116B"/><stop offset="1" stop-color="#0B0A45"/></linearGradient>
+    <linearGradient id="wi-cyan" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#00E0FF"/><stop offset="1" stop-color="#00A3F0"/></linearGradient>
+    <linearGradient id="wi-violet" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9B6BFF"/><stop offset="1" stop-color="#5B2EFF"/></linearGradient>
+    <linearGradient id="wi-arm-l" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#3FB8FF"/><stop offset="1" stop-color="#1E7BFF"/></linearGradient>
+    <linearGradient id="wi-arm-r" x1="1" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#B9A2FF"/><stop offset="1" stop-color="#8B5CF6"/></linearGradient>
+    <linearGradient id="wi-gem" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3D35D6"/><stop offset="1" stop-color="#1E1880"/></linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <g transform="translate(512 530) scale(0.7) translate(-626 -652)">
+    <path d="M250 450 C 262 640, 390 770, 560 815" fill="none" stroke="url(#wi-arm-l)" stroke-width="150" stroke-linecap="round"/>
+    <path d="M1002 450 C 990 640, 862 770, 692 815" fill="none" stroke="url(#wi-arm-r)" stroke-width="150" stroke-linecap="round"/>
+    <circle cx="250" cy="447" r="145" fill="url(#wi-cyan)"/>
+    <circle cx="1002" cy="447" r="145" fill="url(#wi-violet)"/>
+    <rect x="-158" y="-158" width="316" height="316" rx="62" transform="translate(621 779) rotate(45)" fill="url(#wi-gem)"/>
+    <path d="M552 782 L603 834 L707 729" fill="none" stroke="#F8FAFC" stroke-width="50" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

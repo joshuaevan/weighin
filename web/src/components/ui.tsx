@@ -297,12 +297,32 @@ export function Segmented<T extends string>({
 export function Logo({ className }: { className?: string }) {
   return (
     <span className={cn("inline-flex items-center gap-2", className)}>
-      <svg viewBox="0 0 512 512" width="26" height="26" aria-hidden>
-        <rect width="512" height="512" rx="116" fill="var(--ink)" />
-        <rect x="104" y="270" width="304" height="88" rx="34" fill="#f8cf3c" opacity="0.92" transform="rotate(-5 256 314)" />
-        <path d="M132 168 L196 344 L256 222 L316 344 L380 168" fill="none" stroke="var(--bg)" strokeWidth="46" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-      <span className="text-[16px] font-semibold tracking-[-0.02em]">WeighIn</span>
+      <BrandMark size={30} />
+      <span className="text-[16px] font-bold tracking-[-0.02em]">
+        Weigh<span className="text-violet">In</span>
+      </span>
     </span>
+  );
+}
+
+/** The WeighIn symbol (brand/symbol.svg). Two inputs, one checked decision. */
+export function BrandMark({ size = 28, className }: { size?: number; className?: string }) {
+  const id = "wi";
+  return (
+    <svg viewBox="80 230 1090 820" width={size} height={(size * 820) / 1090} className={className} aria-hidden>
+      <defs>
+        <linearGradient id={`${id}-c`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#00D2FF" /><stop offset="1" stopColor="#00A3F0" /></linearGradient>
+        <linearGradient id={`${id}-v`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#8457F7" /><stop offset="1" stopColor="#5B2EFF" /></linearGradient>
+        <linearGradient id={`${id}-l`} x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stopColor="#7DD3FC" /><stop offset="1" stopColor="#3B9CFF" /></linearGradient>
+        <linearGradient id={`${id}-r`} x1="1" y1="0" x2="0.4" y2="1"><stop offset="0" stopColor="#C4B5FD" /><stop offset="1" stopColor="#8B5CF6" /></linearGradient>
+        <linearGradient id={`${id}-g`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#3B32B8" /><stop offset="1" stopColor="#1B1466" /></linearGradient>
+      </defs>
+      <path d="M250 450 C 262 640, 390 770, 560 815" fill="none" stroke={`url(#${id}-l)`} strokeWidth="150" strokeLinecap="round" />
+      <path d="M1002 450 C 990 640, 862 770, 692 815" fill="none" stroke={`url(#${id}-r)`} strokeWidth="150" strokeLinecap="round" />
+      <circle cx="250" cy="447" r="145" fill={`url(#${id}-c)`} />
+      <circle cx="1002" cy="447" r="145" fill={`url(#${id}-v)`} />
+      <rect x="-158" y="-158" width="316" height="316" rx="62" transform="translate(621 779) rotate(45)" fill={`url(#${id}-g)`} />
+      <path d="M552 782 L603 834 L707 729" fill="none" stroke="#F8FAFC" strokeWidth="50" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
