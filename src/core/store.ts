@@ -526,7 +526,8 @@ export class Store {
     trail.push({ t: "answer", text, hi: true, by: human });
     if (input.note) trail.push({ t: "insight", text: input.note, hi: true, by: human });
 
-    const alts = (q.options ?? [])
+    // A ranking orders every option; nothing in it was rejected.
+    const alts = (q.kind === "rank" ? [] : (q.options ?? []))
       .filter((o) => !chosen.has(o.k))
       .map((o) => clean({ label: `${o.k} ${o.label}`, why_not: o.cons?.join("; ") || undefined }));
 
