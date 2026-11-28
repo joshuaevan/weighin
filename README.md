@@ -53,6 +53,15 @@ Then, in any session, try: *"Let's plan the offline mode. Queue your questions i
 | Decision | `D47` | What was decided, why, rejected alternatives, a highlighted trail, size, origin, who was involved, and its lineage |
 | Capture | `C3` | A transcript excerpt saved right before compaction, mined for decisions the agent didn't log |
 
+### Filing
+
+Everything is filed three ways, and agents fill all of it in themselves:
+
+- **Org > project > collection.** Projects are created on first use and can be renamed, colored, grouped into orgs, or merged in the app. A collection is the effort a decision belongs to inside a project ("Offline mode", "Launch").
+- **Category.** One shared two-level list used by every project (Engineering > Data model, Business > Pricing, ...). It holds one primary category, with optional secondary ones weighted below it. When nothing fits, the agent's suggestion is kept under *Other*, and you can turn it into a real category with one tap.
+
+So you can ask for "everything open for OP Solutions", "every pricing call across all projects", or "the whole Generalising effort in loadoc".
+
 **Size** is blast radius: `minor` (trivially reversible), `moderate`, `major`, `critical` (permanent or expensive).
 **Origin** is how a decision got in: `asked` (answered on a card), `chat` (decided with you), `auto` (the agent decided alone, unconfirmed until you confirm it), or `compaction`.
 **Who** is stored on every record: the human, the model id, the client app, and the agent's session ref.
@@ -74,7 +83,7 @@ Every tool returns compact text, not JSON. Here's a full brief:
 - S12 "Onboarding flow" (wordbowl-app) 3/7 answered, 1 blocking open https://decisions.example.dev/s/12
 ```
 
-All five MCP tools together cost about 2,200 tokens of schema. There's a test that keeps it that way.
+All five MCP tools together cost about 2,600 tokens of schema. There's a test that keeps it that way.
 
 ## Connect your agent
 

@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "wouter";
+import { ChevronRight, FolderTree } from "lucide-react";
 import { endpoints, queryClient } from "../lib/api";
 import { setHuman, useHuman } from "../lib/store";
 import { Button, Sheet } from "./ui";
@@ -50,6 +52,15 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
             Save
           </Button>
         </div>
+        <Link
+          href="/organize"
+          onClick={onClose}
+          className="flex min-h-12 items-center gap-3 rounded-xl border border-line-2 bg-surface px-3.5 text-[14px] font-medium text-ink transition-colors hover:bg-surface-2"
+        >
+          <FolderTree size={17} className="text-ink-3" />
+          <span className="flex-1">Organize orgs, projects, and categories</span>
+          <ChevronRight size={16} className="text-ink-3" />
+        </Link>
         <div className="flex items-center justify-between border-t border-line pt-4 text-[13px] text-ink-3">
           <span>{health.data ? `WeighIn ${health.data.version}${health.data.llm ? " · extraction on" : ""}` : "WeighIn"}</span>
           {health.data?.auth ? (

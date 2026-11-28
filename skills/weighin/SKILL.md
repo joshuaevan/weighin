@@ -77,6 +77,24 @@ Fields:
 
 Batch: one `weighin_log` call with many decisions is cheaper than many calls.
 
+### Filing
+
+Every session and decision is filed three ways. Fill these in yourself; the human corrects them in the app if needed.
+- `project`: the repo or product slug (the repo folder name). Projects are created on first use.
+- `col`: the collection, meaning the effort this belongs to inside the project ("Offline mode", "Generalising", "Launch"). Reuse an existing name from the brief when one fits. A session's `col` carries over to every decision it produces.
+- `cat`: one primary category, as a slug from the `Categories:` line at the end of every `weighin_brief`. The defaults are:
+  - `architecture`, `data-model`, `api`, `infra`, `security` (Engineering)
+  - `scope`, `ux` (Product)
+  - `naming`, `visual` (Brand)
+  - `pricing`, `legal` (Business)
+  - `process` (Process)
+  - `other`
+- `cats`: optional secondary categories, weighted below the primary. Use them only when a decision clearly spans two areas.
+
+If nothing fits, pass the name you'd want (`cat: "Accessibility"`). It's filed under `other` with your suggestion attached, and the human can turn it into a real category with one tap. Don't force a bad fit.
+
+Questions take `cat` too, and the decision made from the answer inherits it.
+
 ### Auto-saving
 
 Log `auto` decisions as you go, without asking, for anything `moderate` or bigger that you decided on your own. Skip `minor` auto decisions unless the human asked for full logging. Do not narrate each log in chat. A short "(logged D31)" at the end of the message is enough.

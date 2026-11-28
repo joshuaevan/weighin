@@ -90,6 +90,66 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX events_subject ON events(subject, id);
   `,
+  // v2: orgs > projects > collections, plus one shared Group > Category list for every project.
+  `
+  CREATE TABLE orgs (
+    slug TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    color TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE projects (
+    slug TEXT PRIMARY KEY,
+    name TEXT,
+    color TEXT,
+    org TEXT REFERENCES orgs(slug) ON DELETE SET NULL,
+    merged_into TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE categories (
+    slug TEXT PRIMARY KEY,
+    grp TEXT NOT NULL,
+    name TEXT NOT NULL,
+    sort INTEGER NOT NULL DEFAULT 100,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE collections (
+    id INTEGER PRIMARY KEY,
+    project TEXT NOT NULL,
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (project, name)
+  );
+  ALTER TABLE sessions ADD COLUMN collection_id INTEGER;
+  ALTER TABLE questions ADD COLUMN cat TEXT;
+  ALTER TABLE questions ADD COLUMN cats TEXT;
+  ALTER TABLE decisions ADD COLUMN cat TEXT;
+  ALTER TABLE decisions ADD COLUMN cats TEXT;
+  ALTER TABLE decisions ADD COLUMN cat_suggest TEXT;
+  ALTER TABLE decisions ADD COLUMN collection_id INTEGER;
+  CREATE INDEX decisions_cat ON decisions(cat);
+  CREATE INDEX decisions_collection ON decisions(collection_id);
+
+  INSERT INTO categories (slug, grp, name, sort, created_at) VALUES
+    ('architecture', 'Engineering', 'Architecture', 10, datetime('now')),
+    ('data-model', 'Engineering', 'Data model', 11, datetime('now')),
+    ('api', 'Engineering', 'API & integrations', 12, datetime('now')),
+    ('infra', 'Engineering', 'Infra & deploy', 13, datetime('now')),
+    ('security', 'Engineering', 'Security & privacy', 14, datetime('now')),
+    ('scope', 'Product', 'Scope & priorities', 20, datetime('now')),
+    ('ux', 'Product', 'UX & flows', 21, datetime('now')),
+    ('naming', 'Brand', 'Naming & copy', 30, datetime('now')),
+    ('visual', 'Brand', 'Visual design', 31, datetime('now')),
+    ('pricing', 'Business', 'Pricing & money', 40, datetime('now')),
+    ('legal', 'Business', 'Legal & licensing', 41, datetime('now')),
+    ('process', 'Process', 'How we work', 50, datetime('now')),
+    ('other', 'Other', 'Other', 99, datetime('now'));
+
+  INSERT OR IGNORE INTO projects (slug, created_at)
+    SELECT DISTINCT project, datetime('now') FROM (
+      SELECT project FROM sessions UNION SELECT project FROM decisions UNION SELECT project FROM captures
+    ) WHERE project IS NOT NULL;
+  `,
 ];
 
 export type DB = DatabaseSync;

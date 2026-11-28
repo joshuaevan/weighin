@@ -33,7 +33,7 @@ export function registerTools(server: McpServer, backend: Backend) {
     {
       title: "Queue questions for the human",
       description:
-        "Queue questions the human answers later on their phone. Kinds: choice, multi, rank, yesno, scale, text, matrix (options scored 1-5 per criterion). Give why, impact, and your rec so they can answer fast. Returns ids and a link. Do not wait: fetch with weighin_answers later.",
+        "Queue questions the human answers later on their phone. Kinds: choice, multi, rank, yesno, scale, text, matrix (options scored 1-5 per criterion). Give why, impact, and your rec so they can answer fast. File with project, col (the effort), and cat per question. Returns ids and a link. Do not wait: fetch with weighin_answers later.",
       inputSchema: AskIn.shape,
     },
     wrap((i: AskInT) => backend.ask(i)),
@@ -55,7 +55,7 @@ export function registerTools(server: McpServer, backend: Backend) {
     {
       title: "Log decisions",
       description:
-        "Record settled decisions, batched. size = blast radius (minor..critical). origin: chat (decided with the human), auto (you decided alone), compaction. Add a short trail with hi on the step that tipped it. Pass id to update, supersedes to replace.",
+        "Record settled decisions, batched. size = blast radius (minor..critical). origin: chat (decided with the human), auto (you decided alone), compaction. Add a short trail with hi on the step that tipped it. File with project, col (the effort), cat (slug from the brief's Categories line; unknown names go to other). Pass id to update, supersedes to replace.",
       inputSchema: LogIn.shape,
     },
     wrap((i: LogInT) => backend.log(i)),
@@ -65,7 +65,7 @@ export function registerTools(server: McpServer, backend: Backend) {
     "weighin_brief",
     {
       title: "Decision brief",
-      description: "Compact brief of active decisions, new answers, and open questions for a project or session. Call at the start of work or after compaction.",
+      description: "Compact brief of active decisions, new answers, and open questions. Filter by project, session, org, cat, or col. Ends with the valid category slugs. Call at the start of work or after compaction.",
       inputSchema: BriefIn.shape,
       annotations: { readOnlyHint: true },
     },

@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "wouter";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { ChevronDown, ScrollText, Search, X } from "lucide-react";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { ChevronDown, FolderOpen, ScrollText, Search, X } from "lucide-react";
 import { endpoints, keys, type DecisionFilters } from "../lib/api";
 import { cn, groupByDay, modelName } from "../lib/format";
 import { SIZES, type Decision, type Size } from "../lib/types";
 import { Page, PageHeader } from "../components/Shell";
 import { Avatar, Button, Empty, ErrorNote, OriginBadge, SizePip, Skeleton, sizeLabel } from "../components/ui";
+import { projectLabel, useScope, useTax, type TaxIndex } from "../lib/taxonomy";
+import { CatChip, ProjectTag } from "../components/taxonomy";
 
 const PAGE = 50;
 
@@ -33,17 +35,29 @@ export function Decisions() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text]);
 
+  const scope = useScope();
+  const tax = useTax();
+  // A collection only means something inside one project; drop it when the project changes.
+  const prevScope = useRef(scope);
+  useEffect(() => {
+    if (prevScope.current !== scope && get("col")) set("col", "");
+    prevScope.current = scope;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope]);
+
   const confirmed = get("confirmed"); // "", "yes", "no"
   const filters: DecisionFilters = {
     q: get("q") || undefined,
-    project: get("project") || undefined,
+    project: scope || undefined,
+    org: scope ? undefined : get("org") || undefined,
+    cat: get("cat") || undefined,
+    col: scope ? get("col") || undefined : undefined,
     min: (SIZES as readonly string[]).includes(get("size")) ? (get("size") as Size) : undefined,
     origin: get("origin") || undefined,
     status: get("status") || "active",
     unconfirmed: confirmed === "no" || undefined,
   };
 
-  const projects = useQuery({ queryKey: keys.projects, queryFn: endpoints.projects, staleTime: 60_000 });
   const list = useInfiniteQuery({
     queryKey: keys.decisions(filters),
     queryFn: ({ pageParam }) => endpoints.decisions({ ...filters, limit: PAGE, offset: pageParam }),
@@ -56,11 +70,15 @@ export function Decisions() {
     return confirmed === "yes" ? all.filter((d) => d.confirmed) : all;
   }, [list.data, confirmed]);
   const groups = useMemo(() => groupByDay(rows), [rows]);
-  const anyFilter = !!(filters.q || filters.project || filters.min || filters.origin || confirmed || get("status"));
+  const anyFilter = !!(filters.q || filters.org || filters.cat || filters.col || filters.min || filters.origin || confirmed || get("status"));
+  const collections = tax.collectionsOf(scope);
 
   return (
     <>
-      <PageHeader title="Decisions" sub="Everything you and your agents settled, and how you got there." />
+      <PageHeader
+        title="Decisions"
+        sub={scope ? `Settled in ${projectLabel(tax.project(scope), scope)}, and how you got there.` : "Everything you and your agents settled, and how you got there."}
+      />
       <Page>
         <div className="space-y-3">
           <label className="relative block">
@@ -85,12 +103,29 @@ export function Decisions() {
           </label>
 
           <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+            {!scope && tax.data?.orgs.length ? (
+              <FilterSelect
+                label="Org"
+                value={get("org")}
+                onChange={(v) => set("org", v)}
+                options={tax.data.orgs.map((o) => ({ value: o.slug, label: o.name }))}
+              />
+            ) : null}
             <FilterSelect
-              label="Project"
-              value={get("project")}
-              onChange={(v) => set("project", v)}
-              options={(projects.data ?? []).map((p) => ({ value: p.project, label: p.project }))}
+              label="Category"
+              value={get("cat")}
+              onChange={(v) => set("cat", v)}
+              options={[]}
+              groups={tax.groups.map((g) => ({ label: g.grp, options: g.cats.map((c) => ({ value: c.slug, label: c.name })) }))}
             />
+            {scope && collections.length ? (
+              <FilterSelect
+                label="Collection"
+                value={get("col")}
+                onChange={(v) => set("col", v)}
+                options={collections.map((c) => ({ value: String(c.id), label: c.name }))}
+              />
+            ) : null}
             <FilterSelect
               label="Size"
               value={get("size")}
@@ -132,7 +167,7 @@ export function Decisions() {
               <button
                 onClick={() => {
                   setText("");
-                  setParams(new URLSearchParams(), { replace: true });
+                  setParams(scope ? new URLSearchParams({ project: scope }) : new URLSearchParams(), { replace: true });
                 }}
                 className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-full px-3 text-[13px] font-medium text-ink-2 hover:text-ink"
               >
@@ -177,7 +212,7 @@ export function Decisions() {
                   <ul className="overflow-hidden rounded-2xl border border-line bg-surface">
                     {g.rows.map((d, i) => (
                       <li key={d.id} className={cn(i > 0 && "border-t border-line")}>
-                        <DecisionRow d={d} />
+                        <DecisionRow d={d} tax={tax} showProject={!scope} />
                       </li>
                     ))}
                   </ul>
@@ -203,15 +238,17 @@ function FilterSelect({
   value,
   onChange,
   options,
+  groups,
   anyLabel = "Any",
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   options: { value: string; label: string }[];
+  groups?: { label: string; options: { value: string; label: string }[] }[];
   anyLabel?: string;
 }) {
-  const cur = options.find((o) => o.value === value);
+  const cur = [...options, ...(groups ?? []).flatMap((g) => g.options)].find((o) => o.value === value);
   return (
     <label
       className={cn(
@@ -220,7 +257,7 @@ function FilterSelect({
       )}
     >
       <span className={cn(cur && "opacity-70")}>{label}</span>
-      {cur ? <span className="font-semibold">{cur.label}</span> : null}
+      {cur ? <span className="max-w-[140px] truncate font-semibold">{cur.label}</span> : null}
       <ChevronDown size={14} className="opacity-60" />
       <select
         value={value}
@@ -234,12 +271,21 @@ function FilterSelect({
             {o.label}
           </option>
         ))}
+        {groups?.map((g) => (
+          <optgroup key={g.label} label={g.label}>
+            {g.options.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </optgroup>
+        ))}
       </select>
     </label>
   );
 }
 
-function DecisionRow({ d }: { d: Decision }) {
+function DecisionRow({ d, tax, showProject }: { d: Decision; tax: TaxIndex; showProject: boolean }) {
   const tentative = (d.origin === "auto" || d.origin === "compaction") && !d.confirmed;
   const inactive = d.status !== "active";
   return (
@@ -263,7 +309,15 @@ function DecisionRow({ d }: { d: Decision }) {
           {d.status !== "active" ? (
             <span className="inline-flex h-[22px] items-center rounded-md bg-surface-2 px-1.5 text-[11px] font-semibold tracking-wide text-ink-3 uppercase">{d.status}</span>
           ) : null}
-          {d.project ? <span className="text-[12px] text-ink-3">{d.project}</span> : null}
+          {d.cat ? <CatChip slug={d.cat} tax={tax} /> : null}
+          {d.cats?.map((c) => <CatChip key={c} slug={c} tax={tax} faint />)}
+          {showProject && d.project ? <ProjectTag slug={d.project} tax={tax} className="max-w-[140px] text-[12px]" /> : null}
+          {d.collection ? (
+            <span className="inline-flex max-w-[140px] items-center gap-1 text-[12px] text-ink-3">
+              <FolderOpen size={12} className="shrink-0" />
+              <span className="truncate">{d.collection.name}</span>
+            </span>
+          ) : null}
           <span className="ml-auto flex items-center gap-1.5">
             {d.by.human ? <Avatar name={d.by.human} size={20} /> : null}
             {d.by.model ? (

@@ -19,6 +19,10 @@ export const Actor = z
   })
   .describe("Who was involved");
 
+export const Cat = z.string().max(80).describe("Category slug (see weighin_brief footer); unknown names land in 'other'");
+export const Cats = z.array(z.string().max(80)).max(5).describe("Optional secondary categories, weighted below the primary");
+export const Col = z.string().max(120).describe("Collection inside the project: the effort this belongs to, e.g. 'Offline mode'");
+
 export const Option = z.object({
   k: z.string().max(8).optional().describe("Key; defaults to A, B, C.."),
   label: z.string().min(1).max(200),
@@ -43,13 +47,15 @@ export const QuestionIn = z.object({
     .record(z.string(), z.array(z.number()))
     .optional()
     .describe("matrix only: your proposed score per option key, one 1-5 number per criterion"),
-  rec: z.string().max(200).optional().describe("Your recommendation: option key, or value for yesno/scale/text"),
+  rec: z.string().max(200).optional().describe("Your recommendation: option key (comma-separated keys for multi/rank), or value for yesno/scale/text"),
   scale: z
     .object({ min: z.number(), max: z.number(), lo: z.string().max(40).optional(), hi: z.string().max(40).optional() })
     .optional()
     .describe("scale only; default 1-5"),
   blocking: z.boolean().optional().describe("You cannot proceed without this"),
   size: Impact.optional(),
+  cat: Cat.optional(),
+  cats: Cats.optional(),
 });
 
 export const AskIn = z.object({
@@ -57,6 +63,7 @@ export const AskIn = z.object({
   title: z.string().max(200).optional().describe("Required for a new session"),
   project: z.string().max(120).optional().describe("Repo or project slug"),
   context: z.string().max(6000).optional().describe("Short blurb a human or a fresh agent needs to answer"),
+  col: Col.optional(),
   questions: z.array(QuestionIn).min(1).max(40),
   by: Actor.optional(),
 });
@@ -83,6 +90,9 @@ export const DecisionIn = z.object({
   origin: z.enum(ORIGINS).optional().describe("chat (default), auto (you logged it unprompted), compaction"),
   tags: z.array(z.string().max(40)).max(10).optional(),
   supersedes: z.string().optional().describe("Decision id this replaces"),
+  cat: Cat.optional(),
+  cats: Cats.optional(),
+  col: Col.optional(),
   project: z.string().max(120).optional(),
   session: z.string().optional(),
 });
@@ -90,6 +100,7 @@ export const DecisionIn = z.object({
 export const LogIn = z.object({
   decisions: z.array(DecisionIn).min(1).max(50),
   project: z.string().max(120).optional().describe("Default project for every item"),
+  col: Col.optional().describe("Default collection for every item"),
   by: Actor.optional(),
 });
 
@@ -106,6 +117,9 @@ export const BriefIn = z.object({
   session: z.string().optional(),
   q: z.string().max(200).optional().describe("Full-text search"),
   ref: z.string().optional().describe("Only items from this agent session ref"),
+  org: z.string().optional(),
+  cat: z.string().optional().describe("Category slug; primary matches rank above secondary"),
+  col: z.string().optional().describe("Collection name (needs project)"),
   min: Impact.optional().describe("Lowest impact to include, default moderate"),
   limit: z.number().int().min(1).max(200).optional(),
 });

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 /** Tiny observable value, for app-wide state that lives outside react-query. */
-function signal<T>(initial: T) {
+export function signal<T>(initial: T) {
   let value = initial;
   const subs = new Set<() => void>();
   return {

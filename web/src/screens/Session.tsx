@@ -25,6 +25,7 @@ import type { Question, Session } from "../lib/types";
 import { Button, Chip, Empty, ErrorNote, ModelChip, SizePip, Skeleton, btnClass, sizeLabel } from "../components/ui";
 import { ChoiceInput, MultiInput, RankInput, ScaleInput, TextInput, YesNoInput } from "../answer/inputs";
 import { MatrixInput } from "../answer/matrix";
+import { SessionFiling } from "../components/FileSessionSheet";
 import { initialDraft, isComplete, toAnswer, type MatrixDraft } from "../answer/shared";
 
 type Mode = "cards" | "list";
@@ -119,7 +120,7 @@ export function SessionScreen({ n }: { n: string }) {
 
   return (
     <div className="px-safe mx-auto max-w-5xl lg:px-10">
-      <SessionHeader s={s} answered={answered} total={qs.length} />
+      <SessionHeader s={s} n={n} answered={answered} total={qs.length} />
 
       {allDone && showDone ? <DonePanel s={s} /> : null}
 
@@ -173,7 +174,7 @@ export function SessionScreen({ n }: { n: string }) {
 }
 
 // ---------- header ----------
-function SessionHeader({ s, answered, total }: { s: Session; answered: number; total: number }) {
+function SessionHeader({ s, n, answered, total }: { s: Session; n: string; answered: number; total: number }) {
   const [open, setOpen] = useState(false);
   const pct = total ? (answered / total) * 100 : 0;
   return (
@@ -183,17 +184,12 @@ function SessionHeader({ s, answered, total }: { s: Session; answered: number; t
       </Link>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink-3">
         <span className="font-mono">{s.id}</span>
-        {s.project ? (
-          <>
-            <span aria-hidden>·</span>
-            <span className="font-medium text-ink-2">{s.project}</span>
-          </>
-        ) : null}
         <span aria-hidden>·</span>
         <span>opened {ago(s.created)}</span>
       </div>
       <h1 className="serif mt-1 text-[28px] leading-[1.12] font-medium tracking-[-0.02em] lg:text-[34px]">{s.title}</h1>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      <SessionFiling s={s} n={n} />
+      <div className="mt-2 flex flex-wrap items-center gap-2">
         <ModelChip model={s.by.model} client={s.by.client} />
         {s.counts.blocking ? (
           <Chip tone="warn">
@@ -341,7 +337,7 @@ function QuestionCard({ q, n, onSaved }: { q: Question; n: string; onSaved: (q: 
         old ? { ...old, questions: old.questions?.map((x) => (x.id === saved.id ? saved : x)) } : old,
       );
       void queryClient.invalidateQueries({ queryKey: keys.session(n) });
-      void queryClient.invalidateQueries({ queryKey: keys.sessions });
+      void queryClient.invalidateQueries({ queryKey: ["sessions"] });
       void queryClient.invalidateQueries({ queryKey: keys.stats });
       void queryClient.invalidateQueries({ queryKey: ["decisions"] });
       setEditing(false);

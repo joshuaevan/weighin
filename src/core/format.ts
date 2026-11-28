@@ -2,6 +2,7 @@
 // no JSON braces, no repeated keys, ids first so they can be referenced back.
 
 import type { Decision, Question, Session, Store } from "./store.ts";
+import { categoryLine } from "./taxonomy.ts";
 
 const day = (iso: string) => iso.slice(0, 10);
 const who = (b: { human?: string; model?: string }) => [b.human, b.model].filter(Boolean).join("+");
@@ -10,10 +11,10 @@ export function fmtDecision(d: Decision, opts: { why?: boolean } = {}): string {
   const flags = [d.origin !== "asked" && d.origin !== "chat" ? d.origin : "", d.confirmed ? "" : "unconfirmed", d.status !== "active" ? d.status : ""]
     .filter(Boolean)
     .join(",");
-  let line = `- ${d.id} ${d.size} · ${d.title}: ${d.choice}`;
+  let line = `- ${d.id} ${d.size}${d.cat ? ` ${d.cat}` : ""} · ${d.title}: ${d.choice}`;
   if (opts.why !== false && d.why) line += ` · why: ${oneLine(d.why, 220)}`;
   if (d.alts?.length) line += ` · not: ${d.alts.map((a) => a.label).join(", ")}`;
-  line += ` [${[who(d.by), day(d.created), flags, d.supersedes ? `replaces ${d.supersedes}` : ""].filter(Boolean).join(" ")}]`;
+  line += ` [${[who(d.by), day(d.created), flags, d.collection ? `in "${d.collection.name}"` : "", d.supersedes ? `replaces ${d.supersedes}` : ""].filter(Boolean).join(" ")}]`;
   return line;
 }
 
@@ -34,7 +35,7 @@ export function fmtAnswer(q: Question): string {
 
 export function fmtSession(s: Session): string {
   const c = s.counts;
-  return `- ${s.id} "${s.title}"${s.project ? ` (${s.project})` : ""} ${c.answered}/${c.total} answered${c.blocking ? `, ${c.blocking} blocking open` : ""}`;
+  return `- ${s.id} "${s.title}"${s.project ? ` (${s.project}${s.collection ? ` / ${s.collection.name}` : ""})` : ""} ${c.answered}/${c.total} answered${c.blocking ? `, ${c.blocking} blocking open` : ""}`;
 }
 
 export function fmtAsk(r: { session: Session; added: string[]; url: string }): string {
@@ -73,6 +74,7 @@ export function fmtBrief(store: Store, data: ReturnType<Store["briefData"]>): st
   if (fresh.length) out.push("", "## New answers", ...fresh.map(fmtAnswer));
   if (decisions.length) out.push("", "## Decisions (newest first)", ...decisions.map((d) => fmtDecision(d)));
   if (open.length) out.push("", "## Waiting on the human", ...open.map((s) => `${fmtSession(s)} ${store.url(`/s/${s.id.slice(1)}`)}`));
+  out.push("", `Categories: ${categoryLine(store.db)}`);
   return out.join("\n");
 }
 
@@ -83,6 +85,8 @@ export function oneLine(s: string, max: number) {
 
 export function fmtDecisionDetail(d: Decision, chain: Decision[]): string {
   const out = [`${d.id} ${d.size} · ${d.title}`, `Choice: ${d.choice}`];
+  const where = [d.project, d.collection?.name].filter(Boolean).join(" / ");
+  if (d.cat || where) out.push(`Filed: ${[d.cat ? `${d.cat}${d.cats?.length ? ` (+${d.cats.join(", ")})` : ""}` : "", where].filter(Boolean).join(" · ")}${d.cat_suggest ? ` · agent suggested category "${d.cat_suggest}"` : ""}`);
   if (d.why) out.push(`Why: ${d.why}`);
   if (d.alts?.length) out.push(`Rejected: ${d.alts.map((a) => `${a.label}${a.why_not ? ` (${a.why_not})` : ""}`).join("; ")}`);
   if (d.trail?.length) {

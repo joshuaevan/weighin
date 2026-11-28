@@ -23,6 +23,7 @@ import {
 import { notifier } from "../core/notify.ts";
 import { AnswerIn, AskIn, BriefIn, CaptureIn, IMPACTS, LogIn, type ActorT } from "../core/schema.ts";
 import { Store, WeighinError } from "../core/store.ts";
+import * as tax from "../core/taxonomy.ts";
 import { registerTools, SERVER_INSTRUCTIONS, type Backend } from "../core/tools.ts";
 import { openapi } from "./openapi.ts";
 import { llmsTxt } from "./llms.ts";
@@ -68,6 +69,7 @@ export function createApp(cfg: ServerConfig) {
 
   app.onError((err, c) => {
     if (err instanceof WeighinError) return c.json({ error: err.message }, err.status as any);
+    if (err instanceof tax.TaxonomyError) return c.json({ error: err.message }, 400);
     if (err instanceof z.ZodError) return c.json({ error: "Invalid input", issues: err.issues.slice(0, 10) }, 400);
     if (err instanceof SyntaxError) return c.json({ error: "Body must be JSON" }, 400);
     console.error(err);
@@ -107,10 +109,62 @@ export function createApp(cfg: ServerConfig) {
 
   // ---------- REST ----------
   app.get("/api/stats", (c) => c.json(store.stats()));
-  app.get("/api/projects", (c) => c.json(store.projects()));
+  // ---------- taxonomy: orgs > projects > collections, shared categories ----------
+  const changed = (subject: string) => setImmediate(() => listeners.forEach((l) => l("taxonomy.update", subject)));
+  app.get("/api/taxonomy", (c) => c.json(tax.taxonomy(store.db)));
+  app.get("/api/projects", (c) => c.json(tax.taxonomy(store.db).projects));
+  app.patch("/api/projects/:slug", async (c) => {
+    const p = z
+      .object({ name: z.string().max(120).optional(), color: z.string().max(20).optional(), org: z.string().max(80).nullable().optional(), merge_into: z.string().max(120).optional() })
+      .parse(await c.req.json());
+    tax.patchProject(store.db, c.req.param("slug"), p);
+    changed("projects");
+    return c.json(tax.taxonomy(store.db));
+  });
+  app.post("/api/orgs", async (c) => {
+    const o = z.object({ slug: z.string().max(80).optional(), name: z.string().min(1).max(120), color: z.string().max(20).optional() }).parse(await c.req.json());
+    const org = tax.upsertOrg(store.db, o);
+    changed("orgs");
+    return c.json(org, 201);
+  });
+  app.delete("/api/orgs/:slug", (c) => {
+    tax.deleteOrg(store.db, c.req.param("slug"));
+    changed("orgs");
+    return c.json({ ok: true });
+  });
+  app.post("/api/categories", async (c) => {
+    const p = z.object({ grp: z.string().min(1).max(60), name: z.string().min(1).max(80), sort: z.number().int().optional() }).parse(await c.req.json());
+    const cat = tax.addCategory(store.db, p.grp, p.name, p.sort);
+    changed("categories");
+    return c.json(cat, 201);
+  });
+  app.patch("/api/categories/:slug", async (c) => {
+    const p = z.object({ grp: z.string().max(60).optional(), name: z.string().max(80).optional(), sort: z.number().int().optional() }).parse(await c.req.json());
+    tax.patchCategory(store.db, c.req.param("slug"), p);
+    changed("categories");
+    return c.json({ ok: true });
+  });
+  app.delete("/api/categories/:slug", (c) => {
+    tax.deleteCategory(store.db, c.req.param("slug"));
+    changed("categories");
+    return c.json({ ok: true });
+  });
+  app.patch("/api/collections/:id", async (c) => {
+    const p = z.object({ name: z.string().min(1).max(120) }).parse(await c.req.json());
+    tax.renameCollection(store.db, Number(c.req.param("id")), p.name);
+    changed("collections");
+    return c.json({ ok: true });
+  });
 
   app.get("/api/sessions", (c) =>
-    c.json(store.listSessions({ status: c.req.query("status") || undefined, project: c.req.query("project") || undefined })),
+    c.json(
+      store.listSessions({
+        status: c.req.query("status") || undefined,
+        project: c.req.query("project") || undefined,
+        org: c.req.query("org") || undefined,
+        col: c.req.query("col") || undefined,
+      }),
+    ),
   );
   app.post("/api/sessions", async (c) => {
     const input = AskIn.parse(await c.req.json());
@@ -120,6 +174,10 @@ export function createApp(cfg: ServerConfig) {
   app.get("/api/sessions/:id", (c) => {
     const s = store.getSession(c.req.param("id"));
     return wantsText(c) ? c.text(fmtSessionDetail(s)) : c.json(s);
+  });
+  app.patch("/api/sessions/:id", async (c) => {
+    const p = z.object({ title: z.string().max(200).optional(), project: z.string().max(120).optional(), col: z.string().max(120).nullable().optional() }).parse(await c.req.json());
+    return c.json(store.patchSession(c.req.param("id"), p));
   });
   app.post("/api/sessions/:id/close", (c) => c.json(store.closeSession(c.req.param("id"))));
   app.post("/api/sessions/:id/reopen", (c) => c.json(store.closeSession(c.req.param("id"), "open")));
@@ -151,6 +209,9 @@ export function createApp(cfg: ServerConfig) {
         ref: q.ref || undefined,
         session: q.session || undefined,
         model: q.model || undefined,
+        org: q.org || undefined,
+        cat: q.cat || undefined,
+        col: q.col || undefined,
         unconfirmed: q.unconfirmed === "1",
         limit: q.limit ? Math.min(500, Number(q.limit)) : 100,
         offset: q.offset ? Number(q.offset) : 0,
@@ -170,7 +231,16 @@ export function createApp(cfg: ServerConfig) {
   });
   app.patch("/api/decisions/:id", async (c) => {
     const p = z
-      .object({ confirmed: z.boolean().optional(), status: z.string().optional(), size: z.enum(IMPACTS).optional(), tags: z.array(z.string()).optional() })
+      .object({
+        confirmed: z.boolean().optional(),
+        status: z.string().optional(),
+        size: z.enum(IMPACTS).optional(),
+        tags: z.array(z.string()).optional(),
+        cat: z.string().max(80).optional(),
+        cats: z.array(z.string().max(80)).max(5).optional(),
+        col: z.string().max(120).nullable().optional(),
+        cat_suggest: z.string().max(200).nullable().optional(),
+      })
       .parse(await c.req.json());
     return c.json(store.patchDecision(c.req.param("id"), { ...p, by: c.req.header("x-weighin-human") ?? undefined }));
   });
@@ -182,6 +252,9 @@ export function createApp(cfg: ServerConfig) {
       session: q.session || undefined,
       q: q.q || undefined,
       ref: q.ref || undefined,
+      org: q.org || undefined,
+      cat: q.cat || undefined,
+      col: q.col || undefined,
       min: q.min || undefined,
       limit: q.limit ? Number(q.limit) : undefined,
     });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { clientName, cn, initials, modelName } from "../lib/format";
 import type { Size } from "../lib/types";
@@ -307,7 +307,9 @@ export function Logo({ className }: { className?: string }) {
 
 /** The WeighIn symbol (brand/symbol.svg). Two inputs, one checked decision. */
 export function BrandMark({ size = 28, className }: { size?: number; className?: string }) {
-  const id = "wi";
+  // Unique per instance: the sidebar copy is display:none on phones, and gradients defined
+  // inside a hidden SVG don't paint for anyone referencing them by a shared id.
+  const id = `wi${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   return (
     <svg viewBox="80 230 1090 820" width={size} height={(size * 820) / 1090} className={className} aria-hidden>
       <defs>

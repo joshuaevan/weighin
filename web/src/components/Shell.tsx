@@ -1,34 +1,47 @@
 import { useState, type ReactNode } from "react";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { Archive, Inbox, ScrollText, Settings2 } from "lucide-react";
+import { Archive, FolderTree, Inbox, ScrollText, Settings2 } from "lucide-react";
 import { endpoints, keys } from "../lib/api";
 import { cn } from "../lib/format";
 import { liveSignal, useHuman, useSignal } from "../lib/store";
-import { Avatar, Logo } from "./ui";
+import { useScope, useScopeUrlSync, useTax } from "../lib/taxonomy";
+import { Avatar, BrandMark, Logo } from "./ui";
+import { ProjectSwitcher } from "./taxonomy";
 import { SettingsSheet } from "./SettingsSheet";
 
 const NAV = [
   { href: "/", label: "Inbox", icon: Inbox, match: (p: string) => p === "/" || p.startsWith("/s/") },
   { href: "/d", label: "Decisions", icon: ScrollText, match: (p: string) => p === "/d" || p.startsWith("/d/") },
   { href: "/captures", label: "Captures", icon: Archive, match: (p: string) => p.startsWith("/captures") },
+  { href: "/organize", label: "Organize", icon: FolderTree, match: (p: string) => p.startsWith("/organize") },
 ];
 
 export function Shell({ children }: { children: ReactNode }) {
   const [path] = useLocation();
+  const search = useSearch();
+  useScopeUrlSync(path, search);
   const [settings, setSettings] = useState(false);
   const human = useHuman();
   const live = useSignal(liveSignal);
   const stats = useQuery({ queryKey: keys.stats, queryFn: endpoints.stats });
-  const badge = (href: string) => (href === "/" ? stats.data?.open_questions : href === "/captures" ? stats.data?.pending_captures : undefined);
+  const scope = useScope();
+  const tax = useTax();
+  const captures = useQuery({ queryKey: keys.captures, queryFn: endpoints.captures, enabled: !!scope });
+  const openQ = scope ? tax.project(scope)?.open : stats.data?.open_questions;
+  const pendingC = scope ? captures.data?.filter((c) => c.project === scope && c.status === "pending").length : stats.data?.pending_captures;
+  const badge = (href: string) => (href === "/" ? openQ : href === "/captures" ? pendingC : undefined);
 
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[248px_1fr]">
       {/* desktop sidebar */}
       <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-bg-elev px-3 py-5 lg:flex">
-        <Link href="/" className="mb-7 rounded-lg px-2.5 py-1">
+        <Link href="/" className="mb-5 rounded-lg px-2.5 py-1">
           <Logo />
         </Link>
+        <div className="mb-5">
+          <ProjectSwitcher variant="sidebar" />
+        </div>
         <nav className="flex flex-col gap-0.5" aria-label="Main">
           {NAV.map((n) => {
             const on = n.match(path);
@@ -71,9 +84,12 @@ export function Shell({ children }: { children: ReactNode }) {
         {/* mobile top bar */}
         <header className="pt-safe sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur-xl lg:hidden">
           <div className="px-safe flex h-13 items-center justify-between">
-            <Link href="/" className="-ml-1 rounded-lg px-1 py-1">
-              <Logo />
-            </Link>
+            <div className="flex min-w-0 items-center gap-2.5">
+              <Link href="/" className="-ml-1 shrink-0 rounded-lg px-1 py-1" aria-label="WeighIn inbox">
+                <BrandMark size={30} />
+              </Link>
+              <ProjectSwitcher variant="header" />
+            </div>
             <button
               onClick={() => setSettings(true)}
               className="-mr-2 flex min-h-11 items-center gap-2 rounded-xl px-2 text-ink-2"
@@ -93,7 +109,7 @@ export function Shell({ children }: { children: ReactNode }) {
         aria-label="Main"
         className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg-elev/90 backdrop-blur-xl lg:hidden"
       >
-        <div className="mx-auto grid h-[60px] max-w-md grid-cols-3">
+        <div className="mx-auto grid h-[60px] max-w-md grid-cols-4">
           {NAV.map((n) => {
             const on = n.match(path);
             const b = badge(n.href);

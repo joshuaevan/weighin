@@ -4,6 +4,7 @@ import { Archive, ArrowRight } from "lucide-react";
 import { endpoints, keys } from "../lib/api";
 import { ago, clientName, cn, modelName } from "../lib/format";
 import type { Capture } from "../lib/types";
+import { projectLabel, useScope, useTax } from "../lib/taxonomy";
 import { Page, PageHeader } from "../components/Shell";
 import { Empty, ErrorNote, Skeleton } from "../components/ui";
 
@@ -15,6 +16,9 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 
 export function Captures() {
   const q = useQuery({ queryKey: keys.captures, queryFn: endpoints.captures });
+  const scope = useScope();
+  const tax = useTax();
+  const rows = (q.data ?? []).filter((c) => !scope || c.project === scope);
   return (
     <>
       <PageHeader title="Captures" sub="Transcript snapshots saved before an agent compacts its context, so decisions made in chat aren't lost." />
@@ -26,17 +30,17 @@ export function Captures() {
           </div>
         ) : q.error ? (
           <ErrorNote error={q.error} onRetry={() => q.refetch()} />
-        ) : !q.data?.length ? (
+        ) : !rows.length ? (
           <div className="rounded-3xl border border-line bg-surface">
             <Empty
               icon={<Archive size={20} />}
-              title="No captures yet"
+              title={scope ? `No captures for ${projectLabel(tax.project(scope), scope)}` : "No captures yet"}
               body="When an agent's context fills up, its hook can send the transcript here first. WeighIn pulls the decisions out of it."
             />
           </div>
         ) : (
           <ul className="overflow-hidden rounded-2xl border border-line bg-surface">
-            {q.data.map((c, i) => (
+            {rows.map((c, i) => (
               <li key={c.id} className={cn(i > 0 && "border-t border-line")}>
                 <CaptureRow c={c} />
               </li>

@@ -13,6 +13,7 @@ import {
   type QuestionInT,
   type TrailT,
 } from "./schema.ts";
+import { resolveCats, resolveCollection, resolveProject } from "./taxonomy.ts";
 
 export class WeighinError extends Error {
   status: number;
@@ -68,6 +69,8 @@ export type Question = {
   scale?: { min: number; max: number; lo?: string; hi?: string };
   blocking: boolean;
   size: ImpactT;
+  cat?: string;
+  cats?: string[];
   status: "open" | "answered" | "delegated" | "skipped";
   answer?: unknown;
   answer_text?: string;
@@ -84,6 +87,7 @@ export type Session = {
   project?: string;
   context?: string;
   status: "open" | "answered" | "closed";
+  collection?: { id: number; name: string };
   by: By;
   created: string;
   updated: string;
@@ -105,6 +109,10 @@ export type Decision = {
   supersedes?: string;
   superseded_by?: string;
   tags?: string[];
+  cat?: string;
+  cats?: string[];
+  cat_suggest?: string;
+  collection?: { id: number; name: string };
   project?: string;
   session?: string;
   question?: string;
@@ -235,6 +243,8 @@ export class Store {
       scale: pj(r.scale),
       blocking: !!r.blocking,
       size: r.size,
+      cat: r.cat,
+      cats: pj<string[]>(r.cats),
       status: r.status,
       answer: pj(r.answer),
       note: r.note,
@@ -267,6 +277,7 @@ export class Store {
       project: r.project,
       context: r.context,
       status: r.status,
+      collection: this.collection(r.collection_id),
       by: byOf(r),
       created: r.created_at,
       updated: r.updated_at,
@@ -303,6 +314,10 @@ export class Store {
       supersedes: r.supersedes ? did(r.supersedes) : undefined,
       superseded_by: next ? did(next.id) : undefined,
       tags: pj(r.tags),
+      cat: r.cat,
+      cats: pj(r.cats),
+      cat_suggest: r.cat_suggest,
+      collection: this.collection(r.collection_id),
       project: r.project,
       session: r.session_id ? sid(r.session_id) : undefined,
       question,
@@ -310,6 +325,11 @@ export class Store {
       created: r.created_at,
       updated: r.updated_at,
     }) as Decision;
+  }
+
+  private collection(id: number | null | undefined): { id: number; name: string } | undefined {
+    if (!id) return undefined;
+    return this.db.prepare("SELECT id, name FROM collections WHERE id = ?").get(id) as { id: number; name: string } | undefined;
   }
 
   private sessionRow(id: number): Row {
@@ -326,25 +346,28 @@ export class Store {
       let sessionId = parseId(input.session, "S");
       const t = now();
       if (sessionId) {
-        this.sessionRow(sessionId);
+        const existing = this.sessionRow(sessionId);
+        const colId = resolveCollection(this.db, existing.project ?? undefined, input.col);
         this.db
-          .prepare("UPDATE sessions SET status = 'open', updated_at = ?, context = COALESCE(?, context) WHERE id = ?")
-          .run(t, input.context ?? null, sessionId);
+          .prepare("UPDATE sessions SET status = 'open', updated_at = ?, context = COALESCE(?, context), collection_id = COALESCE(?, collection_id) WHERE id = ?")
+          .run(t, input.context ?? null, colId, sessionId);
       } else {
         if (!input.title) throw new WeighinError(400, "title is required for a new session");
+        const project = resolveProject(this.db, input.project) ?? null;
+        const colId = resolveCollection(this.db, project ?? undefined, input.col);
         const r = this.db
           .prepare(
-            `INSERT INTO sessions (title, project, context, human, model, client, ref, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO sessions (title, project, context, collection_id, human, model, client, ref, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
-          .run(input.title, input.project ?? null, input.context ?? null, by.human ?? null, by.model ?? null, by.client ?? null, by.ref ?? null, t, t);
+          .run(input.title, project, input.context ?? null, colId, by.human ?? null, by.model ?? null, by.client ?? null, by.ref ?? null, t, t);
         sessionId = Number(r.lastInsertRowid);
         this.event("session.open", sid(sessionId), by.model ?? by.client, { title: input.title });
       }
       const maxSeq = (this.db.prepare("SELECT COALESCE(MAX(seq), 0) m FROM questions WHERE session_id = ?").get(sessionId) as Row).m;
       const ins = this.db.prepare(
-        `INSERT INTO questions (session_id, seq, kind, prompt, why, impact, options, criteria, scores, rec, scale, blocking, size, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO questions (session_id, seq, kind, prompt, why, impact, options, criteria, scores, rec, scale, blocking, size, cat, cats, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       const added: string[] = [];
       input.questions.forEach((q, i) => {
@@ -363,6 +386,8 @@ export class Store {
           j(q.scale),
           q.blocking ? 1 : 0,
           q.size ?? "moderate",
+          q.cat ?? null,
+          j(q.cats),
           t,
         );
         added.push(qid(sessionId!, seq));
@@ -379,11 +404,13 @@ export class Store {
     return this.toSession(this.sessionRow(parseId(raw, "S")!), true);
   }
 
-  listSessions(f: { status?: string; project?: string; limit?: number } = {}): Session[] {
+  listSessions(f: { status?: string; project?: string; org?: string; col?: string; limit?: number } = {}): Session[] {
     const where: string[] = [];
     const args: any[] = [];
     if (f.status) (where.push("status = ?"), args.push(f.status));
-    if (f.project) (where.push("project = ?"), args.push(f.project));
+    if (f.project) (where.push("project = ?"), args.push(resolveProjectRead(this.db, f.project)));
+    if (f.org) (where.push("project IN (SELECT slug FROM projects WHERE org = ?)"), args.push(f.org));
+    if (f.col && /^\d+$/.test(f.col)) (where.push("collection_id = ?"), args.push(Number(f.col)));
     const rows = this.db
       .prepare(
         `SELECT * FROM sessions ${where.length ? "WHERE " + where.join(" AND ") : ""}
@@ -391,6 +418,31 @@ export class Store {
       )
       .all(...args, f.limit ?? 100) as Row[];
     return rows.map((r) => this.toSession(r));
+  }
+
+  patchSession(raw: string, p: { title?: string; project?: string; col?: string | null }): Session {
+    const id = parseId(raw, "S")!;
+    const r = this.sessionRow(id);
+    const project = p.project !== undefined ? (resolveProject(this.db, p.project) ?? null) : r.project;
+    // Moving projects without naming a collection carries the same collection name over.
+    const keepName = p.col === undefined && r.collection_id && project !== r.project ? this.collection(r.collection_id)?.name : undefined;
+    const colId =
+      p.col === undefined
+        ? keepName
+          ? resolveCollection(this.db, project ?? undefined, keepName)
+          : project === r.project
+            ? r.collection_id
+            : null
+        : p.col
+          ? resolveCollection(this.db, project ?? undefined, p.col)
+          : null;
+    tx(this.db, () => {
+      this.db.prepare("UPDATE sessions SET title = COALESCE(?, title), project = ?, collection_id = ?, updated_at = ? WHERE id = ?").run(p.title ?? null, project, colId, now(), id);
+      // Decisions answered in this session follow it.
+      this.db.prepare("UPDATE decisions SET project = ?, collection_id = ? WHERE session_id = ? AND origin = 'asked'").run(project, colId, id);
+    });
+    this.event("session.update", sid(id), undefined, p);
+    return this.getSession(raw);
   }
 
   closeSession(raw: string, status: "closed" | "open" = "closed"): Session {
@@ -468,7 +520,7 @@ export class Store {
     trail.push({ t: "question", text: q.prompt, by: s.model ?? undefined });
     if (q.rec) {
       const rec =
-        q.kind === "multi" || q.kind === "rank" ? [q.rec] : q.kind === "matrix" ? { pick: q.rec } : q.kind === "yesno" ? q.rec === "true" : q.rec;
+        q.kind === "multi" || q.kind === "rank" ? recKeys(q.rec) : q.kind === "matrix" ? { pick: q.rec } : q.kind === "yesno" ? q.rec === "true" : q.rec;
       trail.push({ t: "insight", text: `Agent recommended ${answerText(q, rec)}`, by: s.model ?? undefined });
     }
     trail.push({ t: "answer", text, hi: true, by: human });
@@ -479,12 +531,13 @@ export class Store {
       .map((o) => clean({ label: `${o.k} ${o.label}`, why_not: o.cons?.join("; ") || undefined }));
 
     const t = now();
+    const c = resolveCats(this.db, q.cat, q.cats);
     const res = this.db
       .prepare(
-        `INSERT INTO decisions (project, session_id, question_id, title, choice, why, alts, trail, size, origin, confirmed, human, model, client, ref, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'asked', 1, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO decisions (project, session_id, question_id, title, choice, why, alts, trail, size, origin, confirmed, cat, cats, cat_suggest, collection_id, human, model, client, ref, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'asked', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(s.project, s.id, r.id, q.prompt, text, input.note ?? null, j(alts.length ? alts : undefined), j(trail), q.size, human ?? null, s.model, s.client, s.ref, t, t);
+      .run(s.project, s.id, r.id, q.prompt, text, input.note ?? null, j(alts.length ? alts : undefined), j(trail), q.size, c.cat, j(c.cats), c.suggest, s.collection_id ?? null, human ?? null, s.model, s.client, s.ref, t, t);
     const id = Number(res.lastInsertRowid);
     if (r.decision_id) {
       this.db.prepare("UPDATE decisions SET status = 'superseded', updated_at = ? WHERE id = ?").run(t, r.decision_id);
@@ -500,7 +553,7 @@ export class Store {
     const args: any[] = [];
     if (!f.all) where.push("q.consumed_at IS NULL");
     if (f.session) (where.push("q.session_id = ?"), args.push(parseId(f.session, "S")));
-    if (f.project) (where.push("s.project = ?"), args.push(f.project));
+    if (f.project) (where.push("s.project = ?"), args.push(resolveProjectRead(this.db, f.project)));
     const rows = this.db
       .prepare(`SELECT q.* FROM questions q JOIN sessions s ON s.id = q.session_id WHERE ${where.join(" AND ")} ORDER BY q.session_id, q.seq`)
       .all(...args) as Row[];
@@ -516,14 +569,19 @@ export class Store {
   // ---------- decisions ----------
   log(input: LogInT): Decision[] {
     const by = this.actor(input.by);
-    const ids = tx(this.db, () => input.decisions.map((d) => this.logOne(d, input.project, by)));
+    const ids = tx(this.db, () => input.decisions.map((d) => this.logOne(d, input.project, input.col, by)));
     return ids.map((id) => this.getDecision(did(id)));
   }
 
-  private logOne(d: DecisionInT, defaultProject: string | undefined, by: By): number {
+  private logOne(d: DecisionInT, defaultProject: string | undefined, defaultCol: string | undefined, by: By): number {
     const t = now();
     const existing = parseId(d.id, "D");
     const sessionId = parseId(d.session, "S") ?? null;
+    const sessionRow = sessionId ? this.sessionRow(sessionId) : undefined;
+    const project = resolveProject(this.db, d.project ?? defaultProject ?? sessionRow?.project) ?? null;
+    const colName = d.col ?? defaultCol;
+    const colId = colName ? resolveCollection(this.db, project ?? undefined, colName) : (sessionRow?.collection_id ?? null);
+    const c = d.cat || d.cats ? resolveCats(this.db, d.cat, d.cats) : undefined;
     if (existing) {
       const r = this.db.prepare("SELECT * FROM decisions WHERE id = ?").get(existing) as Row | undefined;
       if (!r) throw new WeighinError(404, `No decision ${d.id}`);
@@ -531,9 +589,10 @@ export class Store {
       this.db
         .prepare(
           `UPDATE decisions SET title = ?, choice = ?, why = COALESCE(?, why), alts = COALESCE(?, alts), trail = ?, size = COALESCE(?, size),
-             tags = COALESCE(?, tags), updated_at = ? WHERE id = ?`,
+             tags = COALESCE(?, tags), cat = COALESCE(?, cat), cats = COALESCE(?, cats), cat_suggest = COALESCE(?, cat_suggest),
+             collection_id = COALESCE(?, collection_id), updated_at = ? WHERE id = ?`,
         )
-        .run(d.title, d.choice, d.why ?? null, j(d.alts), j(trail), d.size ?? null, j(d.tags), t, existing);
+        .run(d.title, d.choice, d.why ?? null, j(d.alts), j(trail), d.size ?? null, j(d.tags), c?.cat ?? null, j(c?.cats), c?.suggest ?? null, colName ? colId : null, t, existing);
       this.event("decision.update", did(existing), by.model ?? by.human);
       return existing;
     }
@@ -541,11 +600,11 @@ export class Store {
     const origin = d.origin ?? "chat";
     const res = this.db
       .prepare(
-        `INSERT INTO decisions (project, session_id, title, choice, why, alts, trail, tags, size, origin, confirmed, supersedes, human, model, client, ref, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO decisions (project, session_id, title, choice, why, alts, trail, tags, size, origin, confirmed, supersedes, cat, cats, cat_suggest, collection_id, human, model, client, ref, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
-        d.project ?? defaultProject ?? null,
+        project,
         sessionId,
         d.title,
         d.choice,
@@ -558,6 +617,10 @@ export class Store {
         // A decision made in chat with the human is confirmed; ones the agent saved on its own are not.
         origin === "chat" ? 1 : 0,
         supersedes,
+        c?.cat ?? null,
+        j(c?.cats),
+        c?.suggest ?? null,
+        colId,
         by.human ?? null,
         by.model ?? null,
         by.client ?? null,
@@ -594,7 +657,20 @@ export class Store {
     return [...back, this.getDecision(raw), ...fwd];
   }
 
-  patchDecision(raw: string, p: { confirmed?: boolean; status?: string; size?: ImpactT; tags?: string[]; by?: string }): Decision {
+  patchDecision(
+    raw: string,
+    p: {
+      confirmed?: boolean;
+      status?: string;
+      size?: ImpactT;
+      tags?: string[];
+      cat?: string;
+      cats?: string[];
+      cat_suggest?: string | null;
+      col?: string | null;
+      by?: string;
+    },
+  ): Decision {
     const id = parseId(raw, "D")!;
     this.getDecision(raw);
     const sets: string[] = [];
@@ -606,6 +682,21 @@ export class Store {
     }
     if (p.size) (sets.push("size = ?"), args.push(p.size));
     if (p.tags) (sets.push("tags = ?"), args.push(j(p.tags)));
+    if (p.cat !== undefined || p.cats !== undefined) {
+      const cur = this.getDecision(raw);
+      const c = resolveCats(this.db, p.cat ?? cur.cat, p.cats ?? cur.cats);
+      sets.push("cat = ?", "cats = ?", "cat_suggest = ?");
+      args.push(c.cat, j(c.cats), p.cat !== undefined ? c.suggest : (cur.cat_suggest ?? null));
+    }
+    if (p.cat_suggest !== undefined && p.cat === undefined && p.cats === undefined) {
+      sets.push("cat_suggest = ?");
+      args.push(p.cat_suggest || null);
+    }
+    if (p.col !== undefined) {
+      const cur = this.getDecision(raw);
+      sets.push("collection_id = ?");
+      args.push(p.col ? resolveCollection(this.db, cur.project, p.col) : null);
+    }
     if (!sets.length) return this.getDecision(raw);
     sets.push("updated_at = ?");
     args.push(now());
@@ -624,12 +715,32 @@ export class Store {
     session?: string;
     model?: string;
     unconfirmed?: boolean;
+    org?: string;
+    cat?: string;
+    col?: string;
     limit?: number;
     offset?: number;
   } = {}): Decision[] {
     const where: string[] = [];
     const args: any[] = [];
-    if (f.project) (where.push("d.project = ?"), args.push(f.project));
+    const order: string[] = [];
+    const orderArgs: any[] = [];
+    const project = f.project ? resolveProjectRead(this.db, f.project) : undefined;
+    if (project) (where.push("d.project = ?"), args.push(project));
+    if (f.org) (where.push("d.project IN (SELECT slug FROM projects WHERE org = ?)"), args.push(f.org));
+    if (f.cat) {
+      where.push("(d.cat = ? OR EXISTS (SELECT 1 FROM json_each(d.cats) WHERE value = ?))");
+      args.push(f.cat, f.cat);
+      order.push("(d.cat = ?) DESC");
+      orderArgs.push(f.cat);
+    }
+    if (f.col) {
+      if (/^\d+$/.test(f.col)) (where.push("d.collection_id = ?"), args.push(Number(f.col)));
+      else {
+        where.push(`d.collection_id IN (SELECT id FROM collections WHERE lower(name) = lower(?)${project ? " AND project = ?" : ""})`);
+        args.push(f.col, ...(project ? [project] : []));
+      }
+    }
     if (f.origin) (where.push("d.origin = ?"), args.push(f.origin));
     if (f.status && f.status !== "all") (where.push("d.status = ?"), args.push(f.status));
     if (f.ref) (where.push("d.ref = ?"), args.push(f.ref));
@@ -648,8 +759,10 @@ export class Store {
       args.push(ftsQuery(f.q));
     }
     const rows = this.db
-      .prepare(`SELECT d.* FROM ${from} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY d.created_at DESC, d.id DESC LIMIT ? OFFSET ?`)
-      .all(...args, f.limit ?? 100, f.offset ?? 0) as Row[];
+      .prepare(
+        `SELECT d.* FROM ${from} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY ${[...order, "d.created_at DESC", "d.id DESC"].join(", ")} LIMIT ? OFFSET ?`,
+      )
+      .all(...args, ...orderArgs, f.limit ?? 100, f.offset ?? 0) as Row[];
     return rows.map((r) => this.toDecision(r));
   }
 
@@ -660,7 +773,7 @@ export class Store {
       .prepare(
         `INSERT INTO captures (project, trigger, content, human, model, client, ref, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(input.project ?? null, input.trigger ?? null, input.content, by.human ?? null, by.model ?? null, by.client ?? null, by.ref ?? null, now());
+      .run(resolveProject(this.db, input.project) ?? null, input.trigger ?? null, input.content, by.human ?? null, by.model ?? null, by.client ?? null, by.ref ?? null, now());
     const id = Number(r.lastInsertRowid);
     this.event("capture.add", `C${id}`, by.client, { trigger: input.trigger, chars: input.content.length });
     this.opts.hooks?.onCapture?.(id);
@@ -703,18 +816,6 @@ export class Store {
   }
 
   // ---------- misc ----------
-  projects(): { project: string; decisions: number; open: number; last: string }[] {
-    return this.db
-      .prepare(
-        `SELECT project, SUM(d) decisions, SUM(o) open, MAX(last) last FROM (
-           SELECT project, COUNT(*) d, 0 o, MAX(created_at) last FROM decisions WHERE project IS NOT NULL AND status = 'active' GROUP BY project
-           UNION ALL
-           SELECT project, 0, SUM(status = 'open'), MAX(updated_at) FROM sessions WHERE project IS NOT NULL GROUP BY project
-         ) GROUP BY project ORDER BY last DESC`,
-      )
-      .all() as any[];
-  }
-
   events(subject: string): { at: string; actor?: string; kind: string; data?: unknown }[] {
     return (this.db.prepare("SELECT * FROM events WHERE subject = ? ORDER BY id").all(subject) as Row[]).map((r) =>
       clean({ at: r.at, actor: r.actor, kind: r.kind, data: pj(r.data) }),
@@ -739,6 +840,9 @@ export class Store {
     const project = input.project ?? session?.project;
     const decisions = this.listDecisions({
       project,
+      org: input.org,
+      cat: input.cat,
+      col: input.col,
       q: input.q,
       ref: input.ref,
       session: input.session,
@@ -749,11 +853,26 @@ export class Store {
     const hidden =
       input.session || input.q || decisions.length >= limit
         ? 0
-        : this.listDecisions({ project, ref: input.ref, status: "active", limit: 1000 }).length - decisions.length;
-    const open = session ? (session.status === "open" ? [session] : []) : this.listSessions({ status: "open", project });
+        : this.listDecisions({ project, org: input.org, cat: input.cat, col: input.col, ref: input.ref, status: "active", limit: 1000 }).length - decisions.length;
+    const open = session ? (session.status === "open" ? [session] : []) : this.listSessions({ status: "open", project, org: input.org });
     const fresh = this.answers({ project, session: input.session, peek: true }).items;
     return { project, session, decisions, hidden: Math.max(0, hidden), open, fresh, stats: this.stats() };
   }
+}
+
+/** Read-side project lookup: follows merges but never creates. */
+function resolveProjectRead(db: DB, raw: string): string {
+  let slug = raw.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
+  for (let i = 0; i < 10; i++) {
+    const r = db.prepare("SELECT merged_into FROM projects WHERE slug = ?").get(slug) as { merged_into: string | null } | undefined;
+    if (!r?.merged_into) return slug;
+    slug = r.merged_into;
+  }
+  return slug;
+}
+
+export function recKeys(rec: string): string[] {
+  return rec.split(/[\s,]+/).filter(Boolean);
 }
 
 function truncate(s: string, n: number) {

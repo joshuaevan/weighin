@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { humanSignal, needsLogin } from "./store";
-import type { Capture, Decision, DecisionDetail, ProjectRow, Question, Session, Size, Stats } from "./types";
+import type { Capture, Category, Decision, DecisionDetail, Org, Question, Session, Size, Stats, Taxonomy } from "./types";
 
 export class ApiError extends Error {
   status: number;
@@ -58,6 +58,9 @@ export type DecisionFilters = {
   origin?: string;
   status?: string;
   unconfirmed?: boolean;
+  org?: string;
+  cat?: string;
+  col?: string;
 };
 
 const qs = (o: Record<string, string | number | boolean | undefined>) => {
@@ -67,20 +70,33 @@ const qs = (o: Record<string, string | number | boolean | undefined>) => {
   return s ? `?${s}` : "";
 };
 
+export type DecisionPatch = { confirmed?: boolean; status?: string; size?: Size; cat?: string; cats?: string[]; col?: string | null };
+
 export type AnswerBody = { answer?: unknown; note?: string; delegate?: boolean; skip?: boolean; by?: string };
 
 export const endpoints = {
   stats: () => api<Stats>("/api/stats"),
-  projects: () => api<ProjectRow[]>("/api/projects"),
-  sessions: () => api<Session[]>("/api/sessions"),
+  taxonomy: () => api<Taxonomy>("/api/taxonomy"),
+  patchProject: (slug: string, body: { name?: string; color?: string; org?: string | null; merge_into?: string }) =>
+    api<Taxonomy>(`/api/projects/${encodeURIComponent(slug)}`, { method: "PATCH", body }),
+  addOrg: (body: { name: string; slug?: string; color?: string }) => api<Org>("/api/orgs", { method: "POST", body }),
+  deleteOrg: (slug: string) => api<{ ok: boolean }>(`/api/orgs/${encodeURIComponent(slug)}`, { method: "DELETE" }),
+  addCategory: (body: { grp: string; name: string }) => api<Category>("/api/categories", { method: "POST", body }),
+  patchCategory: (slug: string, body: { grp?: string; name?: string; sort?: number }) =>
+    api<{ ok: boolean }>(`/api/categories/${encodeURIComponent(slug)}`, { method: "PATCH", body }),
+  deleteCategory: (slug: string) => api<{ ok: boolean }>(`/api/categories/${encodeURIComponent(slug)}`, { method: "DELETE" }),
+  renameCollection: (id: number, name: string) => api<{ ok: boolean }>(`/api/collections/${id}`, { method: "PATCH", body: { name } }),
+  sessions: (f: { project?: string; org?: string } = {}) => api<Session[]>(`/api/sessions${qs(f)}`),
   session: (n: string) => api<Session>(`/api/sessions/S${n}`),
+  patchSession: (id: string, body: { title?: string; project?: string; col?: string | null }) =>
+    api<Session>(`/api/sessions/${id}`, { method: "PATCH", body }),
   answer: (qid: string, body: AnswerBody) => api<Question>(`/api/questions/${qid}/answer`, { method: "POST", body }),
   closeSession: (id: string) => api<Session>(`/api/sessions/${id}/close`, { method: "POST" }),
   reopenSession: (id: string) => api<Session>(`/api/sessions/${id}/reopen`, { method: "POST" }),
   decisions: (f: DecisionFilters & { limit?: number; offset?: number }) =>
     api<Decision[]>(`/api/decisions${qs({ ...f, status: f.status ?? "active" })}`),
   decision: (n: string) => api<DecisionDetail>(`/api/decisions/D${n}`),
-  patchDecision: (id: string, body: { confirmed?: boolean; status?: string; size?: Size }) =>
+  patchDecision: (id: string, body: DecisionPatch) =>
     api<Decision>(`/api/decisions/${id}`, { method: "PATCH", body }),
   captures: () => api<Capture[]>("/api/captures"),
   login: (token: string) => api<{ ok: boolean }>("/api/login", { method: "POST", body: { token } }),
@@ -89,8 +105,8 @@ export const endpoints = {
 
 export const keys = {
   stats: ["stats"] as const,
-  projects: ["projects"] as const,
-  sessions: ["sessions"] as const,
+  taxonomy: ["taxonomy"] as const,
+  sessions: (f: { project?: string } = {}) => ["sessions", f] as const,
   session: (n: string) => ["session", n] as const,
   decisions: (f: DecisionFilters) => ["decisions", f] as const,
   decision: (n: string) => ["decision", n] as const,

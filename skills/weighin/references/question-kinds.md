@@ -6,7 +6,7 @@ Option keys default to A, B, C... in order. `rec` is an option key for option-ba
 | kind | needs | answer the human gives |
 |---|---|---|
 | `choice` | `options` (2+) | one key: `"B"` |
-| `multi` | `options` (2+) | keys: `["A","C"]` |
+| `multi` | `options` (2+); `rec` may list several keys, `"A, C"` | keys: `["A","C"]` |
 | `rank` | `options` (2+) | all keys in order: `["C","A","B"]` |
 | `yesno` | nothing | `true` / `false` |
 | `scale` | optional `scale: {min, max, lo, hi}` (default 1-5) | a number |
@@ -21,6 +21,7 @@ Any question can also come back as delegated ("you decide") or skipped.
 {
   "title": "Offline sync for WordBowl",
   "project": "wordbowl-app",
+  "col": "Offline mode",
   "context": "Players lose rounds when the phone drops signal mid-turn. I'm adding offline play and need four calls before building.",
   "questions": [
     {
@@ -37,7 +38,9 @@ Any question can also come back as delegated ("you decide") or skipped.
       "scores": { "A": [5, 1, 5], "B": [4, 3, 4], "C": [2, 5, 2] },
       "rec": "B",
       "size": "major",
-      "blocking": true
+      "blocking": true,
+      "cat": "data-model",
+      "cats": ["architecture"]
     },
     {
       "kind": "choice",
@@ -61,6 +64,7 @@ Any question can also come back as delegated ("you decide") or skipped.
 ```json
 {
   "project": "wordbowl-app",
+  "col": "Offline mode",
   "by": { "model": "claude-opus-5-5", "client": "claude-code" },
   "decisions": [
     {
@@ -74,9 +78,10 @@ Any question can also come back as delegated ("you decide") or skipped.
         { "t": "answer", "text": "Josh: sqlite, we can add sync later", "hi": true }
       ],
       "size": "major",
-      "origin": "chat"
+      "origin": "chat",
+      "cat": "data-model"
     },
-    { "title": "Offline queue retry interval", "choice": "Exponential, 2s to 60s", "size": "minor", "origin": "auto" }
+    { "title": "Offline queue retry interval", "choice": "Exponential, 2s to 60s", "size": "minor", "origin": "auto", "cat": "api" }
   ]
 }
 ```

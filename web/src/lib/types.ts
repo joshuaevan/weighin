@@ -30,6 +30,8 @@ export type Question = {
   scale?: { min: number; max: number; lo?: string; hi?: string };
   blocking: boolean;
   size: Size;
+  cat?: string;
+  cats?: string[];
   status: "open" | "answered" | "delegated" | "skipped";
   answer?: unknown;
   answer_text?: string;
@@ -46,6 +48,7 @@ export type Session = {
   project?: string;
   context?: string;
   status: "open" | "answered" | "closed";
+  collection?: CollectionRef;
   by: By;
   created: string;
   updated: string;
@@ -69,6 +72,10 @@ export type Decision = {
   supersedes?: string;
   superseded_by?: string;
   tags?: string[];
+  cat?: string;
+  cats?: string[];
+  cat_suggest?: string;
+  collection?: CollectionRef;
   project?: string;
   session?: string;
   question?: string;
@@ -101,7 +108,14 @@ export type Stats = {
   pending_captures: number;
 };
 
-export type ProjectRow = { project: string; decisions: number; open: number; last: string };
+export type CollectionRef = { id: number; name: string };
+
+// GET /api/taxonomy. Nullable fields come straight from SQL.
+export type Org = { slug: string; name: string; color?: string | null };
+export type Project = { slug: string; name?: string | null; color?: string | null; org?: string | null; decisions: number; open: number; last?: string | null };
+export type Category = { slug: string; grp: string; name: string; sort: number; decisions: number };
+export type Collection = { id: number; project: string; name: string; decisions: number; sessions: number };
+export type Taxonomy = { orgs: Org[]; projects: Project[]; categories: Category[]; collections: Collection[] };
 
 export type MatrixAnswer = { pick: string; scores?: Record<string, number[]>; weights?: number[] };
 

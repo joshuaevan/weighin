@@ -18,7 +18,8 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { endpoints, keys, queryClient } from "../lib/api";
+import { endpoints, keys, queryClient, type DecisionPatch } from "../lib/api";
+import { FiledUnder } from "../components/FiledUnder";
 import { ago, clientName, cn, dateTime, modelName } from "../lib/format";
 import { SIZES, type Decision, type DecisionDetail, type Size, type TrailKind, type TrailStep } from "../lib/types";
 import { Avatar, Button, Empty, ErrorNote, OriginBadge, Segmented, SizePip, Skeleton, btnClass, sizeLabel } from "../components/ui";
@@ -39,12 +40,13 @@ export function DecisionScreen({ n }: { n: string }) {
   const d = dq.data;
 
   const patch = useMutation({
-    mutationFn: (body: { confirmed?: boolean; status?: string; size?: Size }) => endpoints.patchDecision(`D${n}`, body),
+    mutationFn: (body: DecisionPatch) => endpoints.patchDecision(`D${n}`, body),
     onSuccess: (updated) => {
       queryClient.setQueryData<DecisionDetail>(keys.decision(n), (old) => (old ? { ...old, ...updated } : old));
       void queryClient.invalidateQueries({ queryKey: keys.decision(n) });
       void queryClient.invalidateQueries({ queryKey: ["decisions"] });
       void queryClient.invalidateQueries({ queryKey: keys.stats });
+      void queryClient.invalidateQueries({ queryKey: keys.taxonomy });
     },
   });
 
@@ -136,6 +138,8 @@ export function DecisionScreen({ n }: { n: string }) {
           </div>
         ) : null}
       </section>
+
+      <FiledUnder d={d} busy={patch.isPending} onPatch={(b) => patch.mutate(b)} />
 
       {d.chain.length > 1 ? <Lineage chain={d.chain} current={d.id} /> : null}
 

@@ -14,6 +14,7 @@ import { SessionScreen } from "./screens/Session";
 import { Decisions } from "./screens/Decisions";
 import { DecisionScreen } from "./screens/Decision";
 import { Captures } from "./screens/Captures";
+import { Organize } from "./screens/Organize";
 
 function App() {
   const locked = useSignal(needsLogin);
@@ -27,6 +28,7 @@ function App() {
         <Route path="/d" component={Decisions} />
         <Route path="/d/:n">{(p) => <DecisionScreen key={p.n} n={p.n} />}</Route>
         <Route path="/captures" component={Captures} />
+        <Route path="/organize" component={Organize} />
         <Route>
           <Empty
             title="Nothing lives here"
