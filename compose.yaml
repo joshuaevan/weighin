@@ -1,0 +1,21 @@
+# docker compose up -d
+services:
+  weighin:
+    image: ghcr.io/joshuaevan/weighin:latest
+    build: .
+    restart: unless-stopped
+    ports:
+      - "7744:7744"
+    volumes:
+      - ./data:/data
+    environment:
+      WEIGHIN_TOKEN: ${WEIGHIN_TOKEN:?set WEIGHIN_TOKEN (weighin token)}
+      WEIGHIN_PUBLIC_URL: ${WEIGHIN_PUBLIC_URL:-http://localhost:7744}
+      WEIGHIN_HUMAN: ${WEIGHIN_HUMAN:-}
+      # Push to your phone when an agent asks and when you finish answering (optional)
+      WEIGHIN_NTFY_URL: ${WEIGHIN_NTFY_URL:-}
+      WEIGHIN_NTFY_TOKEN: ${WEIGHIN_NTFY_TOKEN:-}
+      # Any OpenAI-compatible endpoint, used to pull decisions out of pre-compaction captures (optional)
+      WEIGHIN_LLM_BASE_URL: ${WEIGHIN_LLM_BASE_URL:-}
+      WEIGHIN_LLM_API_KEY: ${WEIGHIN_LLM_API_KEY:-}
+      WEIGHIN_LLM_MODEL: ${WEIGHIN_LLM_MODEL:-}

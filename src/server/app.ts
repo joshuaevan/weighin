@@ -1,0 +1,272 @@
+import { Hono, type Context } from "hono";
+import { getCookie, setCookie, deleteCookie } from "hono/cookie";
+import { streamSSE } from "hono/streaming";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, extname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { z } from "zod";
+
+import type { ServerConfig } from "../core/config.ts";
+import { openDb } from "../core/db.ts";
+import { processCapture } from "../core/extract.ts";
+import {
+  fmtAnswers,
+  fmtAsk,
+  fmtBrief,
+  fmtDecisionDetail,
+  fmtLog,
+  fmtSessionDetail,
+} from "../core/format.ts";
+import { notifier } from "../core/notify.ts";
+import { AnswerIn, AskIn, BriefIn, CaptureIn, IMPACTS, LogIn, type ActorT } from "../core/schema.ts";
+import { Store, WeighinError } from "../core/store.ts";
+import { registerTools, SERVER_INSTRUCTIONS, type Backend } from "../core/tools.ts";
+import { openapi } from "./openapi.ts";
+import { llmsTxt } from "./llms.ts";
+
+export const VERSION = "0.1.0";
+const here = dirname(fileURLToPath(import.meta.url));
+
+export function createApp(cfg: ServerConfig) {
+  const listeners = new Set<(kind: string, subject: string) => void>();
+  const push = notifier(cfg);
+  const store = new Store(openDb(cfg.db), {
+    publicUrl: cfg.publicUrl,
+    defaultHuman: cfg.human,
+    hooks: {
+      onChange: (k, s) => listeners.forEach((l) => l(k, s)),
+      onSessionOpened: (s, added) =>
+        push(`${s.title}`, `${added} question${added === 1 ? "" : "s"} from ${s.by.model ?? s.by.client ?? "an agent"}${s.counts.blocking ? ` (${s.counts.blocking} blocking)` : ""}`, `/s/${s.id.slice(1)}`),
+      onSessionAnswered: (s) => push(`Answered: ${s.title}`, `All ${s.counts.total} answered. Tell your agent: weighin answers ${s.id}`, `/s/${s.id.slice(1)}`, "white_check_mark"),
+      onCapture: (id) => void processCapture(store, cfg, id),
+    },
+  });
+
+  // Captures that were saved while no model was configured, or while the server was down.
+  if (cfg.llm) for (const c of store.listCaptures({ status: "pending" })) void processCapture(store, cfg, Number(c.id.slice(1)));
+
+  const app = new Hono();
+  const tokenHash = cfg.token ? sha(cfg.token) : undefined;
+
+  const authed = (c: Context) => {
+    if (!tokenHash) return true;
+    const bearer = c.req.header("authorization")?.replace(/^Bearer\s+/i, "");
+    if (bearer && safeEq(sha(bearer), tokenHash)) return true;
+    const cookie = getCookie(c, "weighin");
+    return !!cookie && safeEq(cookie, tokenHash);
+  };
+
+  const actorFrom = (c: Context, by?: ActorT): ActorT => ({
+    human: by?.human ?? c.req.header("x-weighin-human") ?? undefined,
+    model: by?.model ?? c.req.header("x-weighin-model") ?? undefined,
+    client: by?.client ?? c.req.header("x-weighin-client") ?? undefined,
+    ref: by?.ref ?? c.req.header("x-weighin-ref") ?? undefined,
+  });
+
+  app.onError((err, c) => {
+    if (err instanceof WeighinError) return c.json({ error: err.message }, err.status as any);
+    if (err instanceof z.ZodError) return c.json({ error: "Invalid input", issues: err.issues.slice(0, 10) }, 400);
+    if (err instanceof SyntaxError) return c.json({ error: "Body must be JSON" }, 400);
+    console.error(err);
+    return c.json({ error: "Internal error" }, 500);
+  });
+
+  // ---------- public ----------
+  app.get("/api/health", (c) => c.json({ ok: true, version: VERSION, auth: !!tokenHash, llm: !!cfg.llm }));
+  app.get("/openapi.json", (c) => c.json(openapi(cfg)));
+  app.get("/llms.txt", (c) => c.text(llmsTxt(cfg)));
+
+  app.post("/api/login", async (c) => {
+    const { token } = z.object({ token: z.string() }).parse(await c.req.json());
+    if (!tokenHash) return c.json({ ok: true });
+    if (!safeEq(sha(token), tokenHash)) return c.json({ error: "Wrong token" }, 401);
+    setCookie(c, "weighin", tokenHash, { httpOnly: true, sameSite: "Lax", secure: c.req.url.startsWith("https"), path: "/", maxAge: 60 * 60 * 24 * 365 });
+    return c.json({ ok: true });
+  });
+  app.post("/api/logout", (c) => {
+    deleteCookie(c, "weighin", { path: "/" });
+    return c.json({ ok: true });
+  });
+
+  app.use("/api/*", async (c, next) => (authed(c) ? next() : c.json({ error: "Unauthorized" }, 401)));
+  app.use("/mcp", async (c, next) => (authed(c) ? next() : c.json({ error: "Unauthorized" }, 401)));
+
+  // ---------- local backend (same logic for REST text mode and MCP) ----------
+  const backendFor = (c: Context): Backend => ({
+    ask: async (i) => fmtAsk(store.ask({ ...i, by: actorFrom(c, i.by) })),
+    answers: async (i) => fmtAnswers(store.answers(i)),
+    log: async (i) => fmtLog(store.log({ ...i, by: actorFrom(c, i.by) })),
+    brief: async (i) => fmtBrief(store, store.briefData(i)),
+    get: async (id) =>
+      /^d/i.test(id.trim()) ? fmtDecisionDetail(store.getDecision(id), store.chain(id)) : fmtSessionDetail(store.getSession(id)),
+  });
+  const wantsText = (c: Context) => c.req.query("format") === "text" || (c.req.header("accept") ?? "").startsWith("text/plain");
+
+  // ---------- REST ----------
+  app.get("/api/stats", (c) => c.json(store.stats()));
+  app.get("/api/projects", (c) => c.json(store.projects()));
+
+  app.get("/api/sessions", (c) =>
+    c.json(store.listSessions({ status: c.req.query("status") || undefined, project: c.req.query("project") || undefined })),
+  );
+  app.post("/api/sessions", async (c) => {
+    const input = AskIn.parse(await c.req.json());
+    const r = store.ask({ ...input, by: actorFrom(c, input.by) });
+    return wantsText(c) ? c.text(fmtAsk(r), 201) : c.json(r, 201);
+  });
+  app.get("/api/sessions/:id", (c) => {
+    const s = store.getSession(c.req.param("id"));
+    return wantsText(c) ? c.text(fmtSessionDetail(s)) : c.json(s);
+  });
+  app.post("/api/sessions/:id/close", (c) => c.json(store.closeSession(c.req.param("id"))));
+  app.post("/api/sessions/:id/reopen", (c) => c.json(store.closeSession(c.req.param("id"), "open")));
+
+  app.post("/api/questions/:id/answer", async (c) => {
+    const input = AnswerIn.parse(await c.req.json());
+    return c.json(store.answer(c.req.param("id"), { ...input, by: input.by ?? c.req.header("x-weighin-human") ?? undefined }));
+  });
+
+  app.get("/api/answers", (c) => {
+    const r = store.answers({
+      session: c.req.query("session") || undefined,
+      project: c.req.query("project") || undefined,
+      peek: c.req.query("peek") === "1" || c.req.query("peek") === "true",
+    });
+    return wantsText(c) ? c.text(fmtAnswers(r)) : c.json(r);
+  });
+
+  app.get("/api/decisions", (c) => {
+    const q = c.req.query();
+    const min = IMPACTS.includes(q.min as any) ? (q.min as (typeof IMPACTS)[number]) : undefined;
+    return c.json(
+      store.listDecisions({
+        project: q.project || undefined,
+        q: q.q || undefined,
+        min,
+        origin: q.origin || undefined,
+        status: q.status || "active",
+        ref: q.ref || undefined,
+        session: q.session || undefined,
+        model: q.model || undefined,
+        unconfirmed: q.unconfirmed === "1",
+        limit: q.limit ? Math.min(500, Number(q.limit)) : 100,
+        offset: q.offset ? Number(q.offset) : 0,
+      }),
+    );
+  });
+  app.post("/api/decisions", async (c) => {
+    const input = LogIn.parse(await c.req.json());
+    const r = store.log({ ...input, by: actorFrom(c, input.by) });
+    return wantsText(c) ? c.text(fmtLog(r), 201) : c.json(r, 201);
+  });
+  app.get("/api/decisions/:id", (c) => {
+    const id = c.req.param("id");
+    const d = store.getDecision(id);
+    const chain = store.chain(id);
+    return wantsText(c) ? c.text(fmtDecisionDetail(d, chain)) : c.json({ ...d, chain, events: store.events(d.id) });
+  });
+  app.patch("/api/decisions/:id", async (c) => {
+    const p = z
+      .object({ confirmed: z.boolean().optional(), status: z.string().optional(), size: z.enum(IMPACTS).optional(), tags: z.array(z.string()).optional() })
+      .parse(await c.req.json());
+    return c.json(store.patchDecision(c.req.param("id"), { ...p, by: c.req.header("x-weighin-human") ?? undefined }));
+  });
+
+  app.get("/api/brief", (c) => {
+    const q = c.req.query();
+    const input = BriefIn.parse({
+      project: q.project || undefined,
+      session: q.session || undefined,
+      q: q.q || undefined,
+      ref: q.ref || undefined,
+      min: q.min || undefined,
+      limit: q.limit ? Number(q.limit) : undefined,
+    });
+    const data = store.briefData(input);
+    return wantsText(c) || q.format === "md" ? c.text(fmtBrief(store, data)) : c.json(data);
+  });
+
+  app.post("/api/captures", async (c) => {
+    const input = CaptureIn.parse(await c.req.json());
+    const r = store.capture({ ...input, by: actorFrom(c, input.by) });
+    return c.json({ ...r, llm: !!cfg.llm }, 201);
+  });
+  app.get("/api/captures", (c) => c.json(store.listCaptures({ status: c.req.query("status") || undefined })));
+  app.get("/api/captures/:id", (c) => {
+    const id = Number(c.req.param("id").replace(/^c/i, ""));
+    return c.json({ ...store.getCapture(id), content: store.captureRow(id).content });
+  });
+  app.post("/api/captures/:id/process", async (c) => {
+    const id = Number(c.req.param("id").replace(/^c/i, ""));
+    if (!cfg.llm) return c.json({ error: "No extraction model configured (WEIGHIN_LLM_BASE_URL, WEIGHIN_LLM_MODEL)" }, 400);
+    store.db.prepare("UPDATE captures SET status = 'pending', error = NULL WHERE id = ?").run(id);
+    await processCapture(store, cfg, id);
+    return c.json(store.getCapture(id));
+  });
+
+  app.get("/api/stream", (c) =>
+    streamSSE(c, async (stream) => {
+      const send = (kind: string, subject: string) => void stream.writeSSE({ event: "change", data: JSON.stringify({ kind, subject }) });
+      listeners.add(send);
+      stream.onAbort(() => void listeners.delete(send));
+      while (!stream.aborted) {
+        await stream.writeSSE({ event: "ping", data: "" });
+        await stream.sleep(25_000);
+      }
+      listeners.delete(send);
+    }),
+  );
+
+  // ---------- MCP (Streamable HTTP, stateless) ----------
+  app.all("/mcp", async (c) => {
+    const server = new McpServer({ name: "weighin", version: VERSION }, { instructions: SERVER_INSTRUCTIONS });
+    registerTools(server, backendFor(c));
+    const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    await server.connect(transport);
+    const res = await transport.handleRequest(c.req.raw);
+    return res;
+  });
+
+  // ---------- web app ----------
+  const webDir = [join(here, "../web"), join(here, "../../dist/web")].find((d) => existsSync(join(d, "index.html")));
+  const types: Record<string, string> = {
+    ".js": "text/javascript",
+    ".css": "text/css",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+    ".webmanifest": "application/manifest+json",
+    ".woff2": "font/woff2",
+    ".json": "application/json",
+    ".html": "text/html; charset=utf-8",
+  };
+  app.get("*", (c) => {
+    if (!webDir) return c.text("WeighIn API is running. Build the web app with `npm run build`.", 200);
+    const path = decodeURIComponent(new URL(c.req.url).pathname);
+    const file = join(webDir, path);
+    if (path !== "/" && file.startsWith(webDir) && existsSync(file) && extname(file)) {
+      const immutable = path.startsWith("/assets/");
+      return new Response(readFileSync(file), {
+        headers: {
+          "content-type": types[extname(file)] ?? "application/octet-stream",
+          "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
+        },
+      });
+    }
+    return c.html(readFileSync(join(webDir, "index.html"), "utf8"));
+  });
+
+  return { app, store };
+}
+
+function sha(s: string) {
+  return createHash("sha256").update(s).digest("hex");
+}
+function safeEq(a: string, b: string) {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}

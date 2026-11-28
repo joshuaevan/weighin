@@ -1,0 +1,11 @@
+{
+  "name": "weighin",
+  "owner": { "name": "Josh Holtzclaw", "url": "https://github.com/joshuaevan" },
+  "plugins": [
+    {
+      "name": "weighin",
+      "source": "./",
+      "description": "Your agents ask. You weigh in. Decision inbox, decision log, and compaction-safe memory of every judgment call."
+    }
+  ]
+}

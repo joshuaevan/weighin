@@ -1,0 +1,11 @@
+name: Idea
+description: Suggest a feature or a new client integration
+labels: [idea]
+body:
+  - type: textarea
+    id: problem
+    attributes: { label: The problem, description: What you were trying to do with your agents }
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes: { label: What would help }

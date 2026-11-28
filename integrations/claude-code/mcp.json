@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "weighin": {
+      "type": "http",
+      "url": "${WEIGHIN_URL:-http://localhost:7744}/mcp",
+      "headers": {
+        "Authorization": "Bearer ${WEIGHIN_TOKEN:-}",
+        "X-Weighin-Client": "claude-code",
+        "X-Weighin-Human": "${WEIGHIN_HUMAN:-}"
+      }
+    }
+  }
+}

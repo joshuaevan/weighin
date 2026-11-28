@@ -1,0 +1,14 @@
+name: Bug
+description: Something is broken
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: What you did, what you expected, what you saw }
+    validations: { required: true }
+  - type: input
+    id: client
+    attributes: { label: Agent client and model, placeholder: "claude-code + claude-opus-5-5, codex + gpt-5.5, ..." }
+  - type: input
+    id: version
+    attributes: { label: WeighIn version, placeholder: "weighin --version" }

@@ -1,0 +1,11 @@
+{
+  "name": "weighin",
+  "version": "0.1.0",
+  "description": "Decision inbox and decision log: queue questions for the human, log every judgment call, and keep decisions through compaction.",
+  "author": { "name": "Josh Holtzclaw", "url": "https://github.com/joshuaevan" },
+  "homepage": "https://github.com/joshuaevan/weighin",
+  "repository": "https://github.com/joshuaevan/weighin",
+  "license": "Apache-2.0",
+  "keywords": ["decisions", "brainstorming", "mcp", "compaction"],
+  "mcpServers": "./integrations/claude-code/mcp.json"
+}
