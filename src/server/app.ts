@@ -19,6 +19,7 @@ import {
   fmtDecisionDetail,
   fmtLog,
   fmtSessionDetail,
+  fmtWaiting,
 } from "../core/format.ts";
 import { notifier } from "../core/notify.ts";
 import { AnswerIn, AskIn, BriefIn, CaptureIn, DraftIn, IMPACTS, LogIn, type ActorT } from "../core/schema.ts";
@@ -96,10 +97,34 @@ export function createApp(cfg: ServerConfig) {
   app.use("/api/*", async (c, next) => (authed(c) ? next() : c.json({ error: "Unauthorized" }, 401)));
   app.use("/mcp", async (c, next) => (authed(c) ? next() : c.json({ error: "Unauthorized" }, 401)));
 
+  // Long-poll: resolves as soon as the session stops blocking the agent, or when the timeout runs out.
+  // An agent harness runs this as a background command, so the wake-up does not depend on the model polling.
+  const waitFor = async (id: string, all: boolean, seconds: number, signal?: AbortSignal) => {
+    const subject = store.waitState(id, all).session.id;
+    if (!store.waitState(id, all).done && seconds > 0)
+      await new Promise<void>((resolve) => {
+        const finish = () => {
+          clearTimeout(timer);
+          listeners.delete(onChange);
+          resolve();
+        };
+        const onChange = (_kind: string, s: string) => {
+          if ((s === subject || s.startsWith(`${subject}.`)) && store.waitState(id, all).done) finish();
+        };
+        const timer = setTimeout(finish, seconds * 1000);
+        listeners.add(onChange);
+        signal?.addEventListener("abort", finish);
+      });
+    const state = store.waitState(id, all);
+    return state.done ? { done: true as const, ...store.answers({ session: id }) } : { done: false as const, session: state.session };
+  };
+  const waitText = (r: Awaited<ReturnType<typeof waitFor>>) => (r.done ? fmtAnswers(r) : fmtWaiting(r.session));
+
   // ---------- local backend (same logic for REST text mode and MCP) ----------
   const backendFor = (c: Context): Backend => ({
     ask: async (i) => fmtAsk(store.ask({ ...i, by: actorFrom(c, i.by) })),
     answers: async (i) => fmtAnswers(store.answers(i)),
+    wait: async (i) => waitText(await waitFor(i.session, !!i.all, Math.min(50, i.timeout ?? 40), c.req.raw.signal)),
     log: async (i) => fmtLog(store.log({ ...i, by: actorFrom(c, i.by) })),
     brief: async (i) => fmtBrief(store, store.briefData(i)),
     get: async (id) =>
@@ -187,7 +212,7 @@ export function createApp(cfg: ServerConfig) {
     return c.json(store.answer(c.req.param("id"), { ...input, by: input.by ?? c.req.header("x-weighin-human") ?? undefined }));
   });
 
-  // Progress on a review. No change event: the human saves one of these per item.
+  // Progress on a list question. No change event: the human saves one of these per item.
   app.post("/api/questions/:id/draft", async (c) => c.json(store.saveDraft(c.req.param("id"), DraftIn.parse(await c.req.json()))));
 
   app.get("/api/answers", (c) => {
@@ -195,8 +220,18 @@ export function createApp(cfg: ServerConfig) {
       session: c.req.query("session") || undefined,
       project: c.req.query("project") || undefined,
       peek: c.req.query("peek") === "1" || c.req.query("peek") === "true",
+      partial: c.req.query("partial") === "1" || c.req.query("partial") === "true",
     });
     return wantsText(c) ? c.text(fmtAnswers(r)) : c.json(r);
+  });
+
+  // 200 with the answers once the session is answered, 202 while the human is still working on it.
+  app.get("/api/wait", async (c) => {
+    const id = c.req.query("session");
+    if (!id) throw new WeighinError(400, "session is required");
+    const seconds = Math.max(0, Math.min(55, Number(c.req.query("timeout") ?? 25) || 0));
+    const r = await waitFor(id, c.req.query("all") === "1", seconds, c.req.raw.signal);
+    return wantsText(c) ? c.text(waitText(r), r.done ? 200 : 202) : c.json(r, r.done ? 200 : 202);
   });
 
   app.get("/api/decisions", (c) => {

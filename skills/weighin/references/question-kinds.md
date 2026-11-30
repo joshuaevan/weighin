@@ -13,41 +13,56 @@ Option keys default to A, B, C... in order. `rec` is an option key for option-ba
 | `text` | nothing | a string |
 | `matrix` | `options`, `criteria`, optional `scores` | `{ "pick": "A", "scores"?: {...}, "weights"?: [...] }` |
 
-| `review` | `items` (1 to 500): strings, or `{ text, note?, alts? }` | per item key: `{ "1": true, "2": "new text", "3": false }` |
-
 Any question can also come back as delegated ("you decide") or skipped.
 
-## Review: a long list in one question
+## List kinds: many items in one question
 
-Use `review` when the human needs to go through many small things of the same kind (labels, names, taglines, error messages, a word list) and confirm or fix each one. One `review` question replaces dozens of yes/no questions.
+When the human has to go through many things of the same kind (labels, names, taglines, backlog items, a word list), send them as `items` in one question. Never ask one question per item.
 
-- `items` are keyed 1, 2, 3... in order unless you pass `k`. Put the wording you would ship as `text`.
-- `note` says where the item is used. `alts` are replacements the human can take with one tap.
-- Per item the human keeps it (`true`), replaces it (the new text), or rejects it (`false`: they don't want it and gave no replacement, so propose something else or drop it).
-- Their progress is saved as they go, so the question stays open until they finish the list.
-- `weighin_answers` lists only the changed and rejected items. Everything not listed was kept as written.
+| kind | needs | the human does | answer |
+|---|---|---|---|
+| `review` | `items` (1-500) | keeps, edits, or rejects each | `{ "1": true, "2": "new text", "3": false, "4": { "reject": "too formal" } }` |
+| `bucket` | `items`, `options` (the buckets, 2-12) | puts each in one bucket | `{ "1": "A", "2": "C" }` |
+| `rate` | `items`, optional `scale` (default 1-5) | scores each | `{ "1": 4, "2": 2 }` |
+| `shortlist` | `items` (2+), optional `pick` (the most they may choose) | picks a few | `["3", "17"]` |
+| `duel` | `items` (2-32) | compares two at a time until all are ordered | every key, best first: `["2", "1", "3"]` |
 
-```json
-{
-  "kind": "review",
-  "prompt": "Are these the right labels for the settings screen?",
-  "why": "They ship in the next build and I guessed at the tone.",
-  "items": [
-    "Notifications",
-    { "text": "Log out", "alts": ["Sign out"] },
-    { "text": "Purge local data", "note": "Destructive, shown in red", "alts": ["Clear saved games", "Reset this device"] }
-  ],
-  "cat": "naming"
-}
-```
+- `items` are strings, or `{ text, note?, alts?, rec?, k? }`. Keys are 1, 2, 3... in order unless you pass `k`.
+- `note` says where the item is used or why it is there.
+- `alts` (review): replacements the human can take with one tap.
+- `rec` (bucket, rate): your own bucket key or score for that item. It is shown as your pick, and they can accept all of yours at once.
+- Progress is saved per item, so the question stays open across sittings until they save it.
 
-Comes back as:
+What comes back from `weighin_answers`:
 
 ```
-- S14.1 Are these the right labels for the settings screen? → 1 kept, 1 changed, 1 rejected (D52)
+- S14.1 Are these the right labels? → 97 kept, 2 changed, 1 rejected (D52)
   2 "Log out" → "Sign out"
-  3 "Purge local data" → rejected
+  10 "Purge local data" → "Clear saved games"
+  31 "Synergize" → rejected: too corporate
+- S14.2 When do we build these? → Now 2, Later 1 (D53)
+  A Now (2): 1 "Dark mode"; 3 "Widgets"
+  B Later (1): 2 "Offline play"
+- S14.3 How strong is each tagline? → 3 rated, average 2.3 (D54)
+  3: 1 "Spell to win"; 3 "Play with words"
+  1: 2 "Words, but faster"
+- S14.4 Which names make the shortlist? → "Lexi", "Quip" (D55)
+- S14.5 Which tagline is best? → 1. Spell to win  2. Play with words  3. Words, but faster (D56)
 ```
+
+A review lists only what changed: everything not listed was kept as written. A reject means they don't want the item; propose something else or drop it, and use the reason if they gave one.
+
+### Reading a list before it is finished
+
+`weighin_answers` with `partial: true` also returns lists the human has started but not saved:
+
+```
+In progress. The human is partway through these lists: nothing below is final and any of it can still change.
+- S14.1 Are these the right labels? → PARTIAL, not final (37/100 done): 30 kept, 5 changed, 2 rejected
+  2 "Log out" → "Sign out"
+```
+
+Treat a PARTIAL line as a preview. You may start on work that is cheap to redo, but do not log a decision from it or treat an item as settled until the final answer arrives.
 
 ## Example session
 
@@ -88,7 +103,19 @@ Comes back as:
       "size": "moderate"
     },
     { "kind": "yesno", "prompt": "Ship offline mode behind a flag first?", "rec": "true", "size": "minor" },
-    { "kind": "rank", "prompt": "Rank what matters most for v1", "options": [{ "label": "No lost rounds" }, { "label": "Instant resume" }, { "label": "Small download" }] }
+    { "kind": "rank", "prompt": "Rank what matters most for v1", "options": [{ "label": "No lost rounds" }, { "label": "Instant resume" }, { "label": "Small download" }] },
+    {
+      "kind": "review",
+      "prompt": "Are these the right labels for the offline banner states?",
+      "items": ["You're offline", { "text": "Reconnecting", "alts": ["Trying again"] }, { "text": "Sync failed", "note": "Shown in red" }],
+      "cat": "naming"
+    },
+    {
+      "kind": "bucket",
+      "prompt": "Which of these ship with offline v1?",
+      "options": [{ "label": "v1" }, { "label": "Later" }, { "label": "Never" }],
+      "items": [{ "text": "Resume a round", "rec": "A" }, { "text": "Offline leaderboards", "rec": "B" }, "Offline chat"]
+    }
   ]
 }
 ```

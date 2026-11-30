@@ -49,7 +49,7 @@ Then, in any session, try: *"Let's plan the offline mode. Queue your questions i
 | Thing | Id | What it is |
 |---|---|---|
 | Session | `S12` | One brainstorm: a title, a project, a context blurb a stranger could follow, and its questions |
-| Question | `S12.3` | `choice`, `multi`, `rank`, `yesno`, `scale`, `text`, `matrix`, or `review` (keep, edit, or reject each item in a long list), with *why*, *what changes*, the agent's recommendation, a size, and a blocking flag |
+| Question | `S12.3` | `choice`, `multi`, `rank`, `yesno`, `scale`, `text`, `matrix`, or a list kind that takes many items at once (`review`, `bucket`, `rate`, `shortlist`, `duel`), with *why*, *what changes*, the agent's recommendation, a size, and a blocking flag |
 | Decision | `D47` | What was decided, why, rejected alternatives, a highlighted trail, size, origin, who was involved, and its lineage |
 | Capture | `C3` | A transcript excerpt saved right before compaction, mined for decisions the agent didn't log |
 
@@ -141,6 +141,7 @@ One Node process, one SQLite file, no native dependencies. Back it up by copying
 |---|---|---|
 | `weighin_ask` | `POST /api/sessions` | `weighin ask file.json` |
 | `weighin_answers` | `GET /api/answers` | `weighin answers --session S12` |
+| `weighin_wait` | `GET /api/wait` | `weighin wait S12` (blocks until answered; run it in the background) |
 | `weighin_log` | `POST /api/decisions` | `weighin log "title" "choice" --size major` |
 | `weighin_brief` | `GET /api/brief` | `weighin brief` |
 | `weighin_get` | `GET /api/decisions/D4`, `GET /api/sessions/S12` | `weighin get D4` |

@@ -1,7 +1,8 @@
 // Compact text renderers for agents. Agents read these, so they stay terse:
 // no JSON braces, no repeated keys, ids first so they can be referenced back.
 
-import { reviewParts, type Decision, type Question, type Session, type Store } from "./store.ts";
+import type { Decision, Question, Session, Store } from "./store.ts";
+import { isList, listLines, listProgress, listText } from "./lists.ts";
 import { categoryLine } from "./taxonomy.ts";
 
 const day = (iso: string) => iso.slice(0, 10);
@@ -30,13 +31,22 @@ export function fmtAnswer(q: Question): string {
   }
   if (q.note) s += ` · note: ${oneLine(q.note, 600)}`;
   if (q.decision) s += ` (${q.decision})`;
-  if (q.kind === "review") {
-    // Kept items are left out: the agent already has the list, so only the differences cost context.
-    const p = reviewParts(q, q.answer);
-    for (const c of p.changed) s += `\n  ${c.k} "${c.from}" → "${c.to}"`;
-    for (const it of p.rejected) s += `\n  ${it.k} "${it.text}" → rejected`;
-  }
+  if (isList(q.kind)) for (const line of listLines(q, q.answer)) s += `\n  ${line}`;
   return s;
+}
+
+/** A list the human is partway through. Worded so an agent cannot mistake it for a final answer. */
+export function fmtPartial(q: Question): string {
+  const p = listProgress(q, q.draft);
+  const sofar = q.kind === "duel" ? "" : listText(q, q.draft);
+  let s = `- ${q.id} ${q.prompt} → PARTIAL, not final (${p.done}/${p.total} ${p.unit})${sofar ? `: ${sofar}` : ""}`;
+  for (const line of listLines(q, q.draft)) s += `\n  ${line}`;
+  return s;
+}
+
+/** Still blocked. Says what is left. */
+export function fmtWaiting(s: Session): string {
+  return `Still waiting: ${s.id} "${s.title}" has ${s.counts.open} open${s.counts.blocking ? ` (${s.counts.blocking} blocking)` : ""}.`;
 }
 
 export function fmtSession(s: Session): string {
@@ -46,16 +56,18 @@ export function fmtSession(s: Session): string {
 
 export function fmtAsk(r: { session: Session; added: string[]; url: string }): string {
   const range = r.added.length > 1 ? `${r.added[0]}..${r.added[r.added.length - 1]}` : r.added[0];
-  return `${r.session.id} "${r.session.title}": queued ${r.added.length} (${range}). Human answers at ${r.url}. Fetch later with weighin_answers session=${r.session.id}.`;
+  return `${r.session.id} "${r.session.title}": queued ${r.added.length} (${range}). Human answers at ${r.url}. Fetch later with weighin_answers session=${r.session.id}. Blocked on it? Run \`weighin wait ${r.session.id}\` as a background command (or call weighin_wait): it returns the answers when they are in.`;
 }
 
-export function fmtAnswers(r: { items: Question[]; open: Session[] }): string {
+export function fmtAnswers(r: { items: Question[]; open: Session[]; partial?: Question[] }): string {
   const out: string[] = [];
   if (!r.items.length) out.push("No new answers.");
   else {
     out.push(`${r.items.length} new answer${r.items.length > 1 ? "s" : ""}:`);
     out.push(...r.items.map(fmtAnswer));
   }
+  if (r.partial?.length)
+    out.push("In progress. The human is partway through these lists: nothing below is final and any of it can still change.", ...r.partial.map(fmtPartial));
   if (r.open.length) out.push(`Still open: ${r.open.map((s) => `${s.id} ${s.counts.open} left${s.counts.blocking ? ` (${s.counts.blocking} blocking)` : ""}`).join("; ")}`);
   return out.join("\n");
 }
@@ -109,10 +121,8 @@ export function fmtSessionDetail(s: Session): string {
   const out = [`${s.id} "${s.title}"${s.project ? ` (${s.project})` : ""} · ${s.status} · ${s.counts.answered}/${s.counts.total} answered`];
   if (s.context) out.push(oneLine(s.context, 800));
   for (const q of s.questions ?? []) {
-    if (q.status === "open") {
-      const done = q.kind === "review" ? (q.items?.length ?? 0) - reviewParts(q, q.draft).left : 0;
-      out.push(`- ${q.id} open${q.blocking ? " BLOCKING" : ""}: ${q.prompt}${done ? ` (${done}/${q.items!.length} reviewed so far)` : ""}`);
-    }
+    if (q.status === "open" && isList(q.kind) && listProgress(q, q.draft).done) out.push(fmtPartial(q));
+    else if (q.status === "open") out.push(`- ${q.id} open${q.blocking ? " BLOCKING" : ""}: ${q.prompt}`);
     else out.push(fmtAnswer(q));
   }
   return out.join("\n");

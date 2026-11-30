@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { cn } from "../lib/format";
-import { matrixTotals, type MatrixAnswer, type Question, type ReviewDraft } from "../lib/types";
+import { matrixTotals, type ListDraft, type MatrixAnswer, type Question } from "../lib/types";
+import { duelState, winsFromOrder } from "./duel";
 
 export type InputProps<T> = { q: Question; value: T; onChange: (v: T) => void };
 
@@ -98,22 +99,35 @@ export function initialDraft(q: Question): unknown {
       return { pick, scores, weights } satisfies MatrixDraft;
     }
     case "review":
-      return { ...((answered ?? q.draft ?? {}) as ReviewDraft) };
+    case "bucket":
+    case "rate":
+      return { ...((answered ?? q.draft ?? {}) as ListDraft) };
+    case "shortlist":
+      return Array.isArray(answered) ? Object.fromEntries(answered.map((k) => [String(k), true])) : { ...(q.draft ?? {}) };
+    case "duel":
+      return Array.isArray(answered) ? winsFromOrder(itemKeys(q), answered.map(String)) : { ...(q.draft ?? {}) };
     default:
       return answered;
   }
 }
 
-/** How far through a review the human is. */
-export function reviewCounts(q: Question, v: ReviewDraft | undefined) {
-  const out = { total: q.items?.length ?? 0, kept: 0, changed: 0, rejected: 0, left: 0 };
+export const isList = (q: Question) => ["review", "bucket", "rate", "shortlist", "duel"].includes(q.kind);
+
+export function itemKeys(q: Question) {
+  return (q.items ?? []).map((it) => it.k);
+}
+
+/** How far through a list the human is. kept, changed, and rejected only mean something for a review. */
+export function listCounts(q: Question, v: ListDraft | undefined) {
+  const out = { total: q.items?.length ?? 0, done: 0, left: 0, kept: 0, changed: 0, rejected: 0 };
   for (const it of q.items ?? []) {
     const x = v?.[it.k];
-    if (x === true) out.kept++;
-    else if (x === false) out.rejected++;
+    if (x === undefined) out.left++;
+    else if (x === true) out.kept++;
     else if (typeof x === "string") out.changed++;
-    else out.left++;
+    else out.rejected++;
   }
+  out.done = out.total - out.left;
   return out;
 }
 
@@ -133,7 +147,13 @@ export function isComplete(q: Question, v: unknown): boolean {
     case "matrix":
       return !!(v as MatrixDraft | undefined)?.pick;
     case "review":
-      return reviewCounts(q, v as ReviewDraft).left === 0;
+    case "bucket":
+    case "rate":
+      return listCounts(q, v as ListDraft).left === 0;
+    case "shortlist":
+      return listCounts(q, v as ListDraft).done > 0;
+    case "duel":
+      return !!duelState(itemKeys(q), (v ?? {}) as ListDraft).order;
     default:
       return v !== undefined;
   }
@@ -145,6 +165,8 @@ const sameScores = (a: Record<string, number[]>, b: Record<string, number[]>) =>
 /** The answer body for the API. Matrix sends scores/weights only when the human changed them. */
 export function toAnswer(q: Question, v: unknown): unknown {
   if (q.kind === "text") return String(v ?? "").trim();
+  if (q.kind === "shortlist") return itemKeys(q).filter((k) => (v as ListDraft)[k] === true);
+  if (q.kind === "duel") return duelState(itemKeys(q), v as ListDraft).order;
   if (q.kind !== "matrix") return v;
   const d = v as MatrixDraft;
   const out: MatrixAnswer = { pick: d.pick! };

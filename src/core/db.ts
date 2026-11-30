@@ -150,10 +150,12 @@ const MIGRATIONS: string[] = [
       SELECT project FROM sessions UNION SELECT project FROM decisions UNION SELECT project FROM captures
     ) WHERE project IS NOT NULL;
   `,
-  // v3: list questions (review). items is the list, draft is per-item progress saved before the answer is final.
+  // v3: list questions. items is the list, draft is per-item progress saved before the answer is final,
+  // pick is the shortlist limit.
   `
   ALTER TABLE questions ADD COLUMN items TEXT;
   ALTER TABLE questions ADD COLUMN draft TEXT;
+  ALTER TABLE questions ADD COLUMN pick INTEGER;
   `,
 ];
 

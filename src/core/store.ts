@@ -15,6 +15,7 @@ import {
   type TrailT,
 } from "./schema.ts";
 import { resolveCats, resolveCollection, resolveProject } from "./taxonomy.ts";
+import { entryCheck, isList, listLines, listProgress, listText, normItems, validateListAnswer, validateListQuestion } from "./lists.ts";
 
 export class WeighinError extends Error {
   status: number;
@@ -53,9 +54,12 @@ export function parseQid(raw: string): { session: number; seq: number } {
 // ---------- public shapes ----------
 export type Option = { k: string; label: string; detail?: string; pros?: string[]; cons?: string[] };
 export type Criterion = { label: string; weight?: number };
-export type Item = { k: string; text: string; note?: string; alts?: string[] };
-/** One item's outcome in a review: true keeps it, false rejects it, a string replaces it. */
-export type Verdict = boolean | string;
+export type Item = { k: string; text: string; note?: string; alts?: string[]; rec?: string };
+/**
+ * One entry of a list answer. review: true keeps, a string replaces, false or { reject: why } rejects.
+ * bucket: an option key. rate: a number. shortlist: true. duel: true under a "winner>loser" key.
+ */
+export type Verdict = boolean | string | number | { reject: string };
 export type By = { human?: string; model?: string; client?: string; ref?: string };
 
 export type Question = {
@@ -72,6 +76,7 @@ export type Question = {
   scores?: Record<string, number[]>;
   rec?: string;
   scale?: { min: number; max: number; lo?: string; hi?: string };
+  pick?: number;
   blocking: boolean;
   size: ImpactT;
   cat?: string;
@@ -160,26 +165,8 @@ function normOptions(opts: QuestionInT["options"]): Option[] | undefined {
   return opts.map((o, i) => clean({ ...o, k: o.k ?? letters[i] }) as Option);
 }
 
-function normItems(items: QuestionInT["items"]): Item[] | undefined {
-  if (!items) return undefined;
-  return items.map((it, i) => (typeof it === "string" ? { k: String(i + 1), text: it } : (clean({ ...it, k: it.k ?? String(i + 1) }) as Item)));
-}
-
-/** Splits a review answer (or a draft) into what was kept, changed, rejected, and not reached yet. */
-export function reviewParts(q: Pick<Question, "items">, a: unknown) {
-  const v = (a && typeof a === "object" ? a : {}) as Record<string, Verdict>;
-  const out = { kept: 0, left: 0, changed: [] as { k: string; from: string; to: string }[], rejected: [] as Item[] };
-  for (const it of q.items ?? []) {
-    const x = v[it.k];
-    if (x === true) out.kept++;
-    else if (x === false) out.rejected.push(it);
-    else if (typeof x === "string") out.changed.push({ k: it.k, from: it.text, to: x });
-    else out.left++;
-  }
-  return out;
-}
-
-export function answerText(q: Pick<Question, "kind" | "options" | "scale" | "criteria" | "items">, a: unknown): string {
+export function answerText(q: Pick<Question, "kind" | "options" | "scale" | "criteria" | "items" | "pick">, a: unknown): string {
+  if (isList(q.kind)) return listText(q, a);
   const label = (k: unknown) => {
     const o = q.options?.find((x) => x.k === k);
     return o ? `${o.k} ${o.label}` : String(k);
@@ -198,11 +185,6 @@ export function answerText(q: Pick<Question, "kind" | "options" | "scale" | "cri
     case "matrix": {
       const m = (a ?? {}) as { pick?: string };
       return m.pick ? label(m.pick) : JSON.stringify(a);
-    }
-    case "review": {
-      const p = reviewParts(q, a);
-      const bits = [p.kept ? `${p.kept} kept` : "", p.changed.length ? `${p.changed.length} changed` : "", p.rejected.length ? `${p.rejected.length} rejected` : ""];
-      return bits.filter(Boolean).join(", ");
     }
     default:
       return typeof a === "string" ? a : JSON.stringify(a);
@@ -272,6 +254,7 @@ export class Store {
       scores: pj<Record<string, number[]>>(r.scores),
       rec: r.rec,
       scale: pj(r.scale),
+      pick: r.pick,
       blocking: !!r.blocking,
       size: r.size,
       cat: r.cat,
@@ -398,8 +381,8 @@ export class Store {
       }
       const maxSeq = (this.db.prepare("SELECT COALESCE(MAX(seq), 0) m FROM questions WHERE session_id = ?").get(sessionId) as Row).m;
       const ins = this.db.prepare(
-        `INSERT INTO questions (session_id, seq, kind, prompt, why, impact, options, items, criteria, scores, rec, scale, blocking, size, cat, cats, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO questions (session_id, seq, kind, prompt, why, impact, options, items, criteria, scores, rec, scale, pick, blocking, size, cat, cats, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       const added: string[] = [];
       input.questions.forEach((q, i) => {
@@ -412,11 +395,12 @@ export class Store {
           q.why ?? null,
           q.impact ?? null,
           j(normOptions(q.options)),
-          j(q.kind === "review" ? normItems(q.items) : undefined),
+          j(isList(q.kind) ? normItems(q.items) : undefined),
           j(q.criteria),
           j(q.scores),
           q.rec ?? null,
           j(q.scale),
+          q.kind === "shortlist" ? (q.pick ?? null) : null,
           q.blocking ? 1 : 0,
           q.size ?? "moderate",
           q.cat ?? null,
@@ -528,27 +512,38 @@ export class Store {
     return out;
   }
 
-  /** Save progress on a review without answering it. Merges into what is already saved. */
+  /** Save progress on a list question without answering it. Merges into what is already saved. */
   saveDraft(rawQid: string, input: DraftInT): Question {
     const { session, seq } = parseQid(rawQid);
     return tx(this.db, () => {
       const r = this.db.prepare("SELECT * FROM questions WHERE session_id = ? AND seq = ?").get(session, seq) as Row | undefined;
       if (!r) throw new WeighinError(404, `No question ${rawQid}`);
       const q = this.toQuestion(r);
-      if (q.kind !== "review") throw new WeighinError(400, `${q.id}: only review questions save progress`);
+      if (!isList(q.kind)) throw new WeighinError(400, `${q.id}: only list questions save progress`);
       // A late save that lands after the final answer must not bring old progress back.
       if (q.status === "answered") return q;
-      const texts = new Map((q.items ?? []).map((it) => [it.k, it.text]));
+      const check = entryCheck(q);
       const draft = { ...(q.draft ?? {}) };
       for (const [k, v] of Object.entries(input.items)) {
-        if (!texts.has(k)) throw new WeighinError(400, `${q.id}: no item ${k}`);
-        const n = v === null ? undefined : normVerdict(texts.get(k)!, v);
+        const n = check(k, v);
         if (n === undefined) delete draft[k];
         else draft[k] = n;
       }
       this.db.prepare("UPDATE questions SET draft = ? WHERE id = ?").run(Object.keys(draft).length ? j(draft) : null, r.id);
       return this.toQuestion(this.db.prepare("SELECT * FROM questions WHERE id = ?").get(r.id) as Row);
     });
+  }
+
+  /**
+   * Is the agent still blocked on this session? Done when every blocking question is answered,
+   * or, if none were marked blocking (or all is set), when nothing is open.
+   */
+  waitState(raw: string, all = false): { done: boolean; session: Session } {
+    const id = parseId(raw, "S")!;
+    const session = this.toSession(this.sessionRow(id));
+    const marked = (this.db.prepare("SELECT COUNT(*) n FROM questions WHERE session_id = ? AND blocking = 1").get(id) as Row).n > 0;
+    const left = marked && !all ? session.counts.blocking : session.counts.open;
+    return { done: session.status === "closed" || left === 0, session };
   }
 
   private decisionFromAnswer(r: Row, q: Question, input: AnswerInT, human?: string): number {
@@ -576,17 +571,14 @@ export class Store {
       });
     }
     trail.push({ t: "question", text: q.prompt, by: s.model ?? undefined });
-    if (q.rec && q.kind !== "review") {
+    if (q.rec && !isList(q.kind)) {
       const rec =
         q.kind === "multi" || q.kind === "rank" ? recKeys(q.rec) : q.kind === "matrix" ? { pick: q.rec } : q.kind === "yesno" ? q.rec === "true" : q.rec;
       trail.push({ t: "insight", text: `Agent recommended ${answerText(q, rec)}`, by: s.model ?? undefined });
     }
     trail.push({ t: "answer", text, hi: true, by: human });
-    if (q.kind === "review") {
-      const p = reviewParts(q, input.answer);
-      if (p.changed.length) trail.push({ t: "answer", text: truncate(`Changed: ${p.changed.map((c) => `"${c.from}" to "${c.to}"`).join("; ")}`, 1500), by: human });
-      if (p.rejected.length) trail.push({ t: "answer", text: truncate(`Rejected: ${p.rejected.map((it) => `"${it.text}"`).join("; ")}`, 1500), by: human });
-    }
+    const detail = isList(q.kind) ? listLines(q, input.answer) : [];
+    if (detail.length) trail.push({ t: "answer", text: truncate(detail.join("; "), 1500), by: human });
     if (input.note) trail.push({ t: "insight", text: input.note, hi: true, by: human });
 
     // A ranking orders every option; nothing in it was rejected.
@@ -612,22 +604,29 @@ export class Store {
   }
 
   /** Answered questions the agent has not picked up yet. Marks them consumed unless peek. */
-  answers(f: { session?: string; project?: string; peek?: boolean; all?: boolean } = {}): { items: Question[]; open: Session[] } {
-    const where = ["q.status != 'open'"];
+  answers(f: { session?: string; project?: string; peek?: boolean; all?: boolean; partial?: boolean } = {}): { items: Question[]; open: Session[]; partial?: Question[] } {
+    const scope: string[] = [];
     const args: any[] = [];
-    if (!f.all) where.push("q.consumed_at IS NULL");
-    if (f.session) (where.push("q.session_id = ?"), args.push(parseId(f.session, "S")));
-    if (f.project) (where.push("s.project = ?"), args.push(resolveProjectRead(this.db, f.project)));
-    const rows = this.db
-      .prepare(`SELECT q.* FROM questions q JOIN sessions s ON s.id = q.session_id WHERE ${where.join(" AND ")} ORDER BY q.session_id, q.seq`)
-      .all(...args) as Row[];
+    if (f.session) (scope.push("q.session_id = ?"), args.push(parseId(f.session, "S")));
+    if (f.project) (scope.push("s.project = ?"), args.push(resolveProjectRead(this.db, f.project)));
+    const find = (...where: string[]) =>
+      this.db
+        .prepare(`SELECT q.* FROM questions q JOIN sessions s ON s.id = q.session_id WHERE ${[...where, ...scope].join(" AND ")} ORDER BY q.session_id, q.seq`)
+        .all(...args) as Row[];
+    const rows = find("q.status != 'open'", ...(f.all ? [] : ["q.consumed_at IS NULL"]));
     if (!f.peek && rows.length) {
       const t = now();
       const upd = this.db.prepare("UPDATE questions SET consumed_at = ? WHERE id = ?");
       tx(this.db, () => rows.forEach((r) => upd.run(t, r.id)));
     }
     const open = this.listSessions({ status: "open", project: f.project }).filter((s) => !f.session || s.id === sid(parseId(f.session, "S")!));
-    return { items: rows.map((r) => this.toQuestion(r)), open };
+    const out: { items: Question[]; open: Session[]; partial?: Question[] } = { items: rows.map((r) => this.toQuestion(r)), open };
+    if (f.partial) {
+      // Lists the human has started but not finished. Never marked read: they are not answers yet.
+      const started = find("q.status = 'open'", "q.draft IS NOT NULL");
+      out.partial = started.map((r) => this.toQuestion(r)).filter((q) => listProgress(q, q.draft).done > 0);
+    }
+    return out;
   }
 
   // ---------- decisions ----------
@@ -962,23 +961,12 @@ function validateQuestion(q: QuestionInT) {
       if (v.length !== q.criteria!.length) throw new WeighinError(400, `"${q.prompt}": scores.${k} needs ${q.criteria!.length} numbers`);
     }
   }
-  if (q.kind === "review") {
-    const items = normItems(q.items) ?? [];
-    if (!items.length) throw new WeighinError(400, `"${q.prompt}": review needs items`);
-    if (new Set(items.map((it) => it.k)).size !== items.length) throw new WeighinError(400, `"${q.prompt}": item keys must be unique`);
-  }
-}
-
-/** A replacement that matches the original is a keep; an empty one is nothing. */
-function normVerdict(original: string, v: unknown): Verdict | undefined {
-  if (typeof v === "boolean") return v;
-  if (typeof v !== "string") return undefined;
-  const t = v.trim();
-  return !t ? undefined : t === original ? true : t;
+  if (isList(q.kind)) validateListQuestion(q);
 }
 
 /** Throws on a bad answer. Returns the answer to store, tidied where the kind allows it. */
 function validateAnswer(q: Question, a: unknown): unknown {
+  if (isList(q.kind)) return validateListAnswer(q, a);
   const keys = new Set((q.options ?? []).map((o) => o.k));
   const bad = (m: string) => {
     throw new WeighinError(400, `${q.id}: ${m}`);
@@ -1006,19 +994,6 @@ function validateAnswer(q: Question, a: unknown): unknown {
     case "text":
       if (typeof a !== "string" || !a.trim()) bad("answer must be text");
       break;
-    case "review": {
-      if (!a || typeof a !== "object" || Array.isArray(a)) bad("answer must be an object of item key -> true, false, or replacement text");
-      const given = a as Record<string, unknown>;
-      const out: Record<string, Verdict> = {};
-      for (const it of q.items ?? []) {
-        const v = normVerdict(it.text, given[it.k]);
-        if (v === undefined) bad(`item ${it.k} needs true (keep), false (reject), or replacement text`);
-        else out[it.k] = v;
-      }
-      const extra = Object.keys(given).find((k) => !(k in out));
-      if (extra !== undefined) bad(`no item ${extra}`);
-      return out;
-    }
   }
   return a;
 }

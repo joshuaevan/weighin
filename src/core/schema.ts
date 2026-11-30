@@ -4,7 +4,7 @@ import { z } from "zod";
 // so field names stay short: every byte here is paid for in agent context.
 
 export const IMPACTS = ["minor", "moderate", "major", "critical"] as const;
-export const KINDS = ["choice", "multi", "rank", "yesno", "scale", "text", "matrix", "review"] as const;
+export const KINDS = ["choice", "multi", "rank", "yesno", "scale", "text", "matrix", "review", "bucket", "rate", "shortlist", "duel"] as const;
 export const ORIGINS = ["asked", "chat", "auto", "compaction"] as const;
 export const TRAIL_KINDS = ["context", "option", "question", "answer", "insight", "concern", "evidence", "pivot"] as const;
 
@@ -42,7 +42,8 @@ export const Item = z.union([
     k: z.string().min(1).max(12).optional().describe("Key; defaults to 1, 2, 3.."),
     text: z.string().min(1).max(500),
     note: z.string().max(300).optional().describe("Where it is used, or why you chose it"),
-    alts: z.array(z.string().min(1).max(500)).max(6).optional().describe("Replacements the human can tap"),
+    alts: z.array(z.string().min(1).max(500)).max(6).optional().describe("review: replacements the human can tap"),
+    rec: z.string().max(40).optional().describe("bucket: your option key. rate: your score"),
   }),
 ]);
 
@@ -51,8 +52,9 @@ export const QuestionIn = z.object({
   prompt: z.string().min(1).max(500).describe("The question, one sentence"),
   why: z.string().max(1500).optional().describe("Why you need this"),
   impact: z.string().max(1500).optional().describe("What changes depending on the answer"),
-  options: z.array(Option).max(12).optional().describe("Required for choice, multi, rank, matrix"),
-  items: z.array(Item).max(500).optional().describe("review only: the list the human keeps, edits, or rejects one by one. Strings, or {text, note, alts}"),
+  options: z.array(Option).max(12).optional().describe("Required for choice, multi, rank, matrix, bucket (the buckets)"),
+  items: z.array(Item).max(500).optional().describe("List kinds (review, bucket, rate, shortlist, duel): the things to go through. Strings, or {text, note, alts, rec}"),
+  pick: z.number().int().min(1).max(500).optional().describe("shortlist only: the most they may pick"),
   criteria: z.array(Criterion).max(10).optional().describe("matrix only"),
   scores: z
     .record(z.string(), z.array(z.number()))
@@ -62,7 +64,7 @@ export const QuestionIn = z.object({
   scale: z
     .object({ min: z.number(), max: z.number(), lo: z.string().max(40).optional(), hi: z.string().max(40).optional() })
     .optional()
-    .describe("scale only; default 1-5"),
+    .describe("scale and rate; default 1-5"),
   blocking: z.boolean().optional().describe("You cannot proceed without this"),
   size: Impact.optional(),
   cat: Cat.optional(),
@@ -125,8 +127,8 @@ export const AnswerIn = z.object({
 
 export const DraftIn = z.object({
   items: z
-    .record(z.string(), z.union([z.boolean(), z.string().max(500), z.null()]))
-    .describe("review progress, merged into what is saved: key -> true (keep), false (reject), text (replacement), null (clear)"),
+    .record(z.string(), z.union([z.boolean(), z.string().max(500), z.number(), z.object({ reject: z.string().max(300) }), z.null()]))
+    .describe("List progress, merged into what is saved: item key -> that kind's per-item value, or null to clear"),
 });
 
 export const BriefIn = z.object({

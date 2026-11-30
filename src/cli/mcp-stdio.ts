@@ -9,14 +9,14 @@ export async function runStdioBridge() {
   const cfg = clientConfig();
   const server = new McpServer({ name: "weighin", version: "0.1.0" }, { instructions: SERVER_INSTRUCTIONS });
 
-  const call = async (method: string, path: string, body?: unknown) => {
+  const call = async (method: string, path: string, body?: unknown, timeoutMs = 20_000) => {
     const headers: Record<string, string> = { "content-type": "application/json", accept: "text/plain" };
     if (cfg.token) headers.authorization = `Bearer ${cfg.token}`;
     const info = server.server.getClientVersion();
     headers["x-weighin-client"] = cfg.client ?? info?.name ?? "";
     if (cfg.model) headers["x-weighin-model"] = cfg.model;
     if (cfg.human) headers["x-weighin-human"] = cfg.human;
-    const res = await fetch(`${cfg.url}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
+    const res = await fetch(`${cfg.url}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
     const text = await res.text();
     if (!res.ok) {
       try {
@@ -38,6 +38,7 @@ export async function runStdioBridge() {
   const backend: Backend = {
     ask: (i) => call("POST", "/api/sessions?format=text", { project: cfg.project, ...i }),
     answers: (i) => call("GET", `/api/answers${qs(i)}`),
+    wait: (i) => call("GET", `/api/wait${qs({ session: i.session, all: i.all, timeout: Math.min(50, i.timeout ?? 40) })}`, undefined, 65_000),
     log: (i) => call("POST", "/api/decisions?format=text", { project: cfg.project, ...i }),
     brief: (i) => call("GET", `/api/brief${qs({ project: cfg.project, ...i })}`),
     get: (id) => call("GET", `/api/${/^d/i.test(id.trim()) ? "decisions" : "sessions"}/${encodeURIComponent(id.trim())}?format=text`),

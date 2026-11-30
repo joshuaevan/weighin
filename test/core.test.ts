@@ -157,7 +157,7 @@ test("mcp tools over streamable http", async () => {
   const list = await rpc("tools/list", {}, 2);
   assert.deepEqual(
     list.result.tools.map((t: any) => t.name).sort(),
-    ["weighin_answers", "weighin_ask", "weighin_brief", "weighin_get", "weighin_log"],
+    ["weighin_answers", "weighin_ask", "weighin_brief", "weighin_get", "weighin_log", "weighin_wait"],
   );
   const toolsBytes = JSON.stringify(list.result.tools).length;
   assert.ok(toolsBytes < 12_000, `tool schemas are ${toolsBytes} bytes`);
@@ -194,7 +194,7 @@ test("review: keep, edit, or reject each item in a list", async () => {
   const d2 = await (await app.request(`/api/questions/${id}/draft`, json({ items: { "3": null, x: " Nope " } }))).json();
   assert.deepEqual(d2.draft, { "1": true, "2": "Sign in", x: true });
   assert.equal((await app.request(`/api/questions/${id}/draft`, json({ items: { "9": true } }))).status, 400);
-  assert.match(await (await app.request("/api/sessions/S1?format=text")).text(), /3\/4 reviewed so far/);
+  assert.match(await (await app.request("/api/sessions/S1?format=text")).text(), /PARTIAL, not final \(3\/4 done\): 2 kept, 1 changed/);
 
   // The final answer needs a verdict for every item.
   assert.equal((await app.request(`/api/questions/${id}/answer`, json({ answer: { "1": true } }))).status, 400);
@@ -210,5 +210,5 @@ test("review: keep, edit, or reject each item in a list", async () => {
 
   const d = await (await app.request("/api/decisions/D1")).json();
   assert.equal(d.choice, "2 kept, 1 changed, 1 rejected");
-  assert.ok(d.trail.some((s: any) => /Changed: "Log in" to "Sign in"/.test(s.text)));
+  assert.ok(d.trail.some((s: any) => /2 "Log in" → "Sign in"; x "Nope" → rejected/.test(s.text)));
 });

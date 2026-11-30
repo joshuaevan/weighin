@@ -21,13 +21,13 @@ import {
 import { endpoints, keys, queryClient, type AnswerBody } from "../lib/api";
 import { ago, cn, plural } from "../lib/format";
 import { useHuman } from "../lib/store";
-import type { Question, ReviewDraft, Session } from "../lib/types";
+import type { ListDraft, Question, Session } from "../lib/types";
 import { Button, Chip, Empty, ErrorNote, ModelChip, SizePip, Skeleton, btnClass, sizeLabel } from "../components/ui";
 import { ChoiceInput, MultiInput, RankInput, ScaleInput, TextInput, YesNoInput } from "../answer/inputs";
 import { MatrixInput } from "../answer/matrix";
-import { ReviewInput, ReviewSummary } from "../answer/review";
+import { DuelInput, ListInput, ListSummary } from "../answer/list";
 import { SessionFiling } from "../components/FileSessionSheet";
-import { initialDraft, isComplete, toAnswer, type MatrixDraft } from "../answer/shared";
+import { initialDraft, isComplete, isList, toAnswer, type MatrixDraft } from "../answer/shared";
 
 type Mode = "cards" | "list";
 
@@ -463,6 +463,10 @@ const KIND_LABEL: Record<string, string> = {
   text: "Free text",
   matrix: "Weigh options",
   review: "Review a list",
+  bucket: "Sort into buckets",
+  rate: "Rate each",
+  shortlist: "Shortlist",
+  duel: "Head to head",
 };
 
 function AnswerInput({ q, value, onChange }: { q: Question; value: unknown; onChange: (v: unknown) => void }) {
@@ -480,7 +484,12 @@ function AnswerInput({ q, value, onChange }: { q: Question; value: unknown; onCh
     case "matrix":
       return <MatrixInput q={q} value={value as MatrixDraft} onChange={onChange} />;
     case "review":
-      return <ReviewInput q={q} value={value as ReviewDraft} onChange={onChange} />;
+    case "bucket":
+    case "rate":
+    case "shortlist":
+      return <ListInput q={q} value={value as ListDraft} onChange={onChange} />;
+    case "duel":
+      return <DuelInput q={q} value={value as ListDraft} onChange={onChange} />;
     default:
       return <TextInput q={q} value={value as string} onChange={onChange} />;
   }
@@ -502,7 +511,7 @@ function SavedAnswer({ q, onChange }: { q: Question; onChange: () => void }) {
           <span className="marker marker-sweep">{q.answer_text}</span>
         </p>
       ) : null}
-      {q.status === "answered" && q.kind === "review" ? <ReviewSummary q={q} /> : null}
+      {q.status === "answered" && isList(q) ? <ListSummary q={q} /> : null}
       {q.note ? <p className="mt-2 text-[14px] leading-relaxed whitespace-pre-wrap text-ink-2">{q.note}</p> : null}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button size="sm" onClick={onChange}>

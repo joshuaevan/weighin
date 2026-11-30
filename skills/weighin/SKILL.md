@@ -11,8 +11,8 @@ metadata:
 
 WeighIn is the human's decision inbox and decision log. You queue questions, they answer on their phone when they have time, and every decision lands in one log that any future session can read.
 
-Tools (MCP server `weighin`): `weighin_ask`, `weighin_answers`, `weighin_log`, `weighin_brief`, `weighin_get`.
-No MCP? Use the CLI with the same verbs: `weighin brief`, `weighin answers`, `weighin get D4`, `weighin log "title" "choice" --size major`, `weighin ask file.json`. Or call REST directly; see `references/rest.md`.
+Tools (MCP server `weighin`): `weighin_ask`, `weighin_answers`, `weighin_wait`, `weighin_log`, `weighin_brief`, `weighin_get`.
+No MCP? Use the CLI with the same verbs: `weighin brief`, `weighin answers`, `weighin wait S12`, `weighin get D4`, `weighin log "title" "choice" --size major`, `weighin ask file.json`. Or call REST directly; see `references/rest.md`.
 
 IDs: `S12` session, `S12.3` question, `D47` decision. Always refer to these ids in chat.
 
@@ -39,6 +39,15 @@ Ask in chat when there is one quick question and you are blocked on it right now
 
 After asking, do not wait. Work on what the answers don't affect, then call `weighin_answers` when the human says they answered, or at natural checkpoints.
 
+### When you cannot continue without the answer
+
+Do not poll, and do not end your turn hoping to remember. Hand the waiting to your harness:
+
+- With a shell: run `weighin wait S12` as a background command. It blocks until the session's blocking questions are answered (every question if none are marked blocking, or with `--all`), prints the answers, and exits 0. Your harness wakes you when a background command exits, so you resume the moment the human is done. It exits 3 if `--timeout` seconds pass first (default one day).
+- Without a shell: call `weighin_wait` with the session id. It holds for up to 50 seconds and returns either the answers or "Still waiting"; call it again.
+
+Mark the questions you are stuck on `blocking: true` so the wait ends as soon as those are answered, not when the whole session is.
+
 ## Writing questions that get answered fast
 
 Every question should be answerable in under a minute on a phone.
@@ -50,7 +59,7 @@ Every question should be answerable in under a minute on a phone.
 - Prefer `choice` over `text`. Give 2 to 5 options with `pros`/`cons`, one line each.
 - Use `matrix` when options trade off across 3 or more criteria: give `criteria` (with `weight`) and your proposed `scores` (1-5 per option per criterion). The human can rescore.
 - `rank` for priorities, `yesno` for gates, `scale` for "how much" calls.
-- Use `review` for a long list of small things to confirm or fix (copy, names, labels, a word list): pass them as `items` in one question. The human keeps, edits, or rejects each one, and you get back only what changed. Never split a list like that into one question per item.
+- A long list of similar things is one question with `items`, never one question per item: `review` (keep, edit, or reject each: copy, names, labels), `bucket` (sort each into one of your `options`: triage, now/later/never), `rate` (score each), `shortlist` (pick a few of many), `duel` (compare two at a time into a full order, 32 items at most).
 - Put shared background in the session `context`, not in every question. Write it so a fresh agent with no memory could understand it.
 - Order questions by how much they unblock.
 
@@ -114,3 +123,4 @@ Handling answers:
 - `→ you decide`: the human delegated. Decide, then log it with `origin: "auto"` and a `why`.
 - `→ skipped`: don't ask again in this session. Pick a sensible default and note it.
 - A note that contradicts your recommendation is the most important signal in the answer. Follow it.
+- `→ PARTIAL, not final`: a list the human is still working through (only shown with `partial: true`). It can change. Don't log it or treat it as settled.

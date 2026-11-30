@@ -21,7 +21,9 @@ Server
 
 Agent commands (talk to WEIGHIN_URL, default http://localhost:7744)
   weighin brief [--project p] [--session S1] [--q text] [--min minor]
-  weighin answers [--session S1] [--project p] [--peek]
+  weighin answers [--session S1] [--project p] [--peek] [--partial]
+  weighin wait <S1> [--timeout 3600] [--all]    Block until S1 is answered, then print the answers.
+                                                Run it in the background: your harness wakes you when it exits.
   weighin get <D12|S4>
   weighin ask <file.json|->                     Body of weighin_ask
   weighin log <file.json|->                     Body of weighin_log
@@ -72,7 +74,7 @@ function api() {
     if (cfg.human) h["x-weighin-human"] = cfg.human;
     return h;
   };
-  const call = async (method: string, path: string, body?: unknown, extra?: Record<string, string>, timeoutMs = 20_000) => {
+  const call = async (method: string, path: string, body?: unknown, extra?: Record<string, string>, timeoutMs = 20_000, onResponse?: (res: Response) => void) => {
     const res = await fetch(`${cfg.url}${path}`, {
       method,
       headers: headers(extra),
@@ -80,6 +82,7 @@ function api() {
       signal: AbortSignal.timeout(timeoutMs),
     });
     const text = await res.text();
+    onResponse?.(res);
     if (!res.ok) {
       let msg = text;
       try {
@@ -140,8 +143,33 @@ async function main() {
     }
     case "answers": {
       const { call, qs } = api();
-      out(await call("GET", `/api/answers${qs({ session: flags.session, project: flags.project, peek: flags.peek, format: "text" })}`));
+      out(await call("GET", `/api/answers${qs({ session: flags.session, project: flags.project, peek: flags.peek, partial: flags.partial, format: "text" })}`));
       return;
+    }
+    case "wait": {
+      // Exit 0 with the answers, or 3 if the human has not finished within --timeout seconds (default: one day).
+      const { call, qs } = api();
+      const id = pos[0] ?? str(flags.session);
+      if (!id) throw new Error("usage: weighin wait <S12> [--timeout seconds] [--all]");
+      const deadline = Date.now() + Number(str(flags.timeout) ?? 86_400) * 1000;
+      let last = "";
+      for (;;) {
+        const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+        let done = false;
+        try {
+          last = await call("GET", `/api/wait${qs({ session: id, all: flags.all, timeout: Math.min(50, left), format: "text" })}`, undefined, undefined, 70_000, (res) => (done = res.status === 200));
+        } catch (err) {
+          // A 4xx will not fix itself. Anything else (restart, network blip) is worth riding out.
+          if (/^4\d\d /.test((err as Error).message)) throw err;
+          await new Promise((r) => setTimeout(r, 5_000));
+        }
+        if (done) return out(last);
+        if (Date.now() >= deadline) {
+          out(last || `Still waiting on ${id}.`);
+          process.exitCode = 3;
+          return;
+        }
+      }
     }
     case "get": {
       const { call } = api();
