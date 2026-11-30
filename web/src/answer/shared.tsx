@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "../lib/format";
-import { matrixTotals, type MatrixAnswer, type Question } from "../lib/types";
+import { matrixTotals, type MatrixAnswer, type Question, type ReviewDraft } from "../lib/types";
 
 export type InputProps<T> = { q: Question; value: T; onChange: (v: T) => void };
 
@@ -97,9 +97,24 @@ export function initialDraft(q: Question): unknown {
       const pick = a.pick ?? (recKeys(q)[0] || winnerOf(matrixTotals(q, scores, weights)));
       return { pick, scores, weights } satisfies MatrixDraft;
     }
+    case "review":
+      return { ...((answered ?? q.draft ?? {}) as ReviewDraft) };
     default:
       return answered;
   }
+}
+
+/** How far through a review the human is. */
+export function reviewCounts(q: Question, v: ReviewDraft | undefined) {
+  const out = { total: q.items?.length ?? 0, kept: 0, changed: 0, rejected: 0, left: 0 };
+  for (const it of q.items ?? []) {
+    const x = v?.[it.k];
+    if (x === true) out.kept++;
+    else if (x === false) out.rejected++;
+    else if (typeof x === "string") out.changed++;
+    else out.left++;
+  }
+  return out;
 }
 
 export function isComplete(q: Question, v: unknown): boolean {
@@ -117,6 +132,8 @@ export function isComplete(q: Question, v: unknown): boolean {
       return typeof v === "string" && v.trim().length > 0;
     case "matrix":
       return !!(v as MatrixDraft | undefined)?.pick;
+    case "review":
+      return reviewCounts(q, v as ReviewDraft).left === 0;
     default:
       return v !== undefined;
   }

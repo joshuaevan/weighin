@@ -21,7 +21,7 @@ import {
   fmtSessionDetail,
 } from "../core/format.ts";
 import { notifier } from "../core/notify.ts";
-import { AnswerIn, AskIn, BriefIn, CaptureIn, IMPACTS, LogIn, type ActorT } from "../core/schema.ts";
+import { AnswerIn, AskIn, BriefIn, CaptureIn, DraftIn, IMPACTS, LogIn, type ActorT } from "../core/schema.ts";
 import { Store, WeighinError } from "../core/store.ts";
 import * as tax from "../core/taxonomy.ts";
 import { registerTools, SERVER_INSTRUCTIONS, type Backend } from "../core/tools.ts";
@@ -186,6 +186,9 @@ export function createApp(cfg: ServerConfig) {
     const input = AnswerIn.parse(await c.req.json());
     return c.json(store.answer(c.req.param("id"), { ...input, by: input.by ?? c.req.header("x-weighin-human") ?? undefined }));
   });
+
+  // Progress on a review. No change event: the human saves one of these per item.
+  app.post("/api/questions/:id/draft", async (c) => c.json(store.saveDraft(c.req.param("id"), DraftIn.parse(await c.req.json()))));
 
   app.get("/api/answers", (c) => {
     const r = store.answers({

@@ -21,10 +21,11 @@ import {
 import { endpoints, keys, queryClient, type AnswerBody } from "../lib/api";
 import { ago, cn, plural } from "../lib/format";
 import { useHuman } from "../lib/store";
-import type { Question, Session } from "../lib/types";
+import type { Question, ReviewDraft, Session } from "../lib/types";
 import { Button, Chip, Empty, ErrorNote, ModelChip, SizePip, Skeleton, btnClass, sizeLabel } from "../components/ui";
 import { ChoiceInput, MultiInput, RankInput, ScaleInput, TextInput, YesNoInput } from "../answer/inputs";
 import { MatrixInput } from "../answer/matrix";
+import { ReviewInput, ReviewSummary } from "../answer/review";
 import { SessionFiling } from "../components/FileSessionSheet";
 import { initialDraft, isComplete, toAnswer, type MatrixDraft } from "../answer/shared";
 
@@ -461,6 +462,7 @@ const KIND_LABEL: Record<string, string> = {
   scale: "Scale",
   text: "Free text",
   matrix: "Weigh options",
+  review: "Review a list",
 };
 
 function AnswerInput({ q, value, onChange }: { q: Question; value: unknown; onChange: (v: unknown) => void }) {
@@ -477,6 +479,8 @@ function AnswerInput({ q, value, onChange }: { q: Question; value: unknown; onCh
       return <ScaleInput q={q} value={value as number | undefined} onChange={onChange} />;
     case "matrix":
       return <MatrixInput q={q} value={value as MatrixDraft} onChange={onChange} />;
+    case "review":
+      return <ReviewInput q={q} value={value as ReviewDraft} onChange={onChange} />;
     default:
       return <TextInput q={q} value={value as string} onChange={onChange} />;
   }
@@ -498,6 +502,7 @@ function SavedAnswer({ q, onChange }: { q: Question; onChange: () => void }) {
           <span className="marker marker-sweep">{q.answer_text}</span>
         </p>
       ) : null}
+      {q.status === "answered" && q.kind === "review" ? <ReviewSummary q={q} /> : null}
       {q.note ? <p className="mt-2 text-[14px] leading-relaxed whitespace-pre-wrap text-ink-2">{q.note}</p> : null}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button size="sm" onClick={onChange}>

@@ -13,7 +13,12 @@ export type Option = { k: string; label: string; detail?: string; pros?: string[
 export type Criterion = { label: string; weight?: number };
 export type By = { human?: string; model?: string; client?: string; ref?: string };
 
-export type QuestionKind = "choice" | "multi" | "rank" | "yesno" | "scale" | "text" | "matrix";
+export type QuestionKind = "choice" | "multi" | "rank" | "yesno" | "scale" | "text" | "matrix" | "review";
+
+export type Item = { k: string; text: string; note?: string; alts?: string[] };
+/** One item's outcome in a review: true keeps it, false rejects it, a string replaces it. */
+export type Verdict = boolean | string;
+export type ReviewDraft = Record<string, Verdict>;
 
 export type Question = {
   id: string;
@@ -24,6 +29,7 @@ export type Question = {
   why?: string;
   impact?: string;
   options?: Option[];
+  items?: Item[];
   criteria?: Criterion[];
   scores?: Record<string, number[]>;
   rec?: string;
@@ -33,6 +39,7 @@ export type Question = {
   cat?: string;
   cats?: string[];
   status: "open" | "answered" | "delegated" | "skipped";
+  draft?: ReviewDraft;
   answer?: unknown;
   answer_text?: string;
   note?: string;

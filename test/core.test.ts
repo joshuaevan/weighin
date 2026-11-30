@@ -169,3 +169,46 @@ test("mcp tools over streamable http", async () => {
   const err = await rpc("tools/call", { name: "weighin_get", arguments: { id: "D99" } }, 5);
   assert.equal(err.result.isError, true);
 });
+
+test("review: keep, edit, or reject each item in a list", async () => {
+  const { app } = boot();
+  const none = await app.request("/api/sessions", json({ title: "x", questions: [{ kind: "review", prompt: "p" }] }));
+  assert.equal(none.status, 400);
+
+  const r = await (
+    await app.request(
+      "/api/sessions",
+      json({
+        title: "Button copy",
+        project: "demo",
+        questions: [{ kind: "review", prompt: "Are these labels right?", items: ["Sign up", { text: "Log in", alts: ["Sign in"] }, "Submit", { k: "x", text: "Nope" }] }],
+      }),
+    )
+  ).json();
+  const id = r.added[0];
+
+  // Progress is saved without answering, merges, and can be cleared.
+  const d1 = await (await app.request(`/api/questions/${id}/draft`, json({ items: { "1": true, "2": "Sign in", "3": false } }))).json();
+  assert.deepEqual(d1.draft, { "1": true, "2": "Sign in", "3": false });
+  assert.equal(d1.status, "open");
+  const d2 = await (await app.request(`/api/questions/${id}/draft`, json({ items: { "3": null, x: " Nope " } }))).json();
+  assert.deepEqual(d2.draft, { "1": true, "2": "Sign in", x: true });
+  assert.equal((await app.request(`/api/questions/${id}/draft`, json({ items: { "9": true } }))).status, 400);
+  assert.match(await (await app.request("/api/sessions/S1?format=text")).text(), /3\/4 reviewed so far/);
+
+  // The final answer needs a verdict for every item.
+  assert.equal((await app.request(`/api/questions/${id}/answer`, json({ answer: { "1": true } }))).status, 400);
+  const a = await (await app.request(`/api/questions/${id}/answer`, json({ answer: { "1": true, "2": "Sign in", "3": "Submit", x: false } }))).json();
+  assert.equal(a.answer_text, "2 kept, 1 changed, 1 rejected");
+  assert.deepEqual(a.answer, { "1": true, "2": "Sign in", "3": true, x: false });
+  assert.equal(a.draft, undefined);
+
+  // The agent only reads what changed.
+  const t = await (await app.request("/api/answers?format=text")).text();
+  assert.match(t, /Are these labels right\? → 2 kept, 1 changed, 1 rejected \(D1\)\n  2 "Log in" → "Sign in"\n  x "Nope" → rejected/);
+  assert.doesNotMatch(t, /Sign up/);
+
+  const d = await (await app.request("/api/decisions/D1")).json();
+  assert.equal(d.choice, "2 kept, 1 changed, 1 rejected");
+  assert.ok(d.trail.some((s: any) => /Changed: "Log in" to "Sign in"/.test(s.text)));
+});

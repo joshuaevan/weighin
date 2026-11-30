@@ -4,7 +4,7 @@ import { z } from "zod";
 // so field names stay short: every byte here is paid for in agent context.
 
 export const IMPACTS = ["minor", "moderate", "major", "critical"] as const;
-export const KINDS = ["choice", "multi", "rank", "yesno", "scale", "text", "matrix"] as const;
+export const KINDS = ["choice", "multi", "rank", "yesno", "scale", "text", "matrix", "review"] as const;
 export const ORIGINS = ["asked", "chat", "auto", "compaction"] as const;
 export const TRAIL_KINDS = ["context", "option", "question", "answer", "insight", "concern", "evidence", "pivot"] as const;
 
@@ -36,12 +36,23 @@ export const Criterion = z.object({
   weight: z.number().min(0).max(10).optional().describe("Relative weight, default 1"),
 });
 
+export const Item = z.union([
+  z.string().min(1).max(500),
+  z.object({
+    k: z.string().min(1).max(12).optional().describe("Key; defaults to 1, 2, 3.."),
+    text: z.string().min(1).max(500),
+    note: z.string().max(300).optional().describe("Where it is used, or why you chose it"),
+    alts: z.array(z.string().min(1).max(500)).max(6).optional().describe("Replacements the human can tap"),
+  }),
+]);
+
 export const QuestionIn = z.object({
   kind: z.enum(KINDS),
   prompt: z.string().min(1).max(500).describe("The question, one sentence"),
   why: z.string().max(1500).optional().describe("Why you need this"),
   impact: z.string().max(1500).optional().describe("What changes depending on the answer"),
   options: z.array(Option).max(12).optional().describe("Required for choice, multi, rank, matrix"),
+  items: z.array(Item).max(500).optional().describe("review only: the list the human keeps, edits, or rejects one by one. Strings, or {text, note, alts}"),
   criteria: z.array(Criterion).max(10).optional().describe("matrix only"),
   scores: z
     .record(z.string(), z.array(z.number()))
@@ -112,6 +123,12 @@ export const AnswerIn = z.object({
   by: z.string().max(80).optional(),
 });
 
+export const DraftIn = z.object({
+  items: z
+    .record(z.string(), z.union([z.boolean(), z.string().max(500), z.null()]))
+    .describe("review progress, merged into what is saved: key -> true (keep), false (reject), text (replacement), null (clear)"),
+});
+
 export const BriefIn = z.object({
   project: z.string().optional(),
   session: z.string().optional(),
@@ -138,6 +155,7 @@ export type QuestionInT = z.infer<typeof QuestionIn>;
 export type DecisionInT = z.infer<typeof DecisionIn>;
 export type LogInT = z.infer<typeof LogIn>;
 export type AnswerInT = z.infer<typeof AnswerIn>;
+export type DraftInT = z.infer<typeof DraftIn>;
 export type BriefInT = z.infer<typeof BriefIn>;
 export type CaptureInT = z.infer<typeof CaptureIn>;
 export type ActorT = z.infer<typeof Actor>;

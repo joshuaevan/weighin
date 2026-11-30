@@ -1,7 +1,7 @@
 // Compact text renderers for agents. Agents read these, so they stay terse:
 // no JSON braces, no repeated keys, ids first so they can be referenced back.
 
-import type { Decision, Question, Session, Store } from "./store.ts";
+import { reviewParts, type Decision, type Question, type Session, type Store } from "./store.ts";
 import { categoryLine } from "./taxonomy.ts";
 
 const day = (iso: string) => iso.slice(0, 10);
@@ -30,6 +30,12 @@ export function fmtAnswer(q: Question): string {
   }
   if (q.note) s += ` · note: ${oneLine(q.note, 600)}`;
   if (q.decision) s += ` (${q.decision})`;
+  if (q.kind === "review") {
+    // Kept items are left out: the agent already has the list, so only the differences cost context.
+    const p = reviewParts(q, q.answer);
+    for (const c of p.changed) s += `\n  ${c.k} "${c.from}" → "${c.to}"`;
+    for (const it of p.rejected) s += `\n  ${it.k} "${it.text}" → rejected`;
+  }
   return s;
 }
 
@@ -103,7 +109,10 @@ export function fmtSessionDetail(s: Session): string {
   const out = [`${s.id} "${s.title}"${s.project ? ` (${s.project})` : ""} · ${s.status} · ${s.counts.answered}/${s.counts.total} answered`];
   if (s.context) out.push(oneLine(s.context, 800));
   for (const q of s.questions ?? []) {
-    if (q.status === "open") out.push(`- ${q.id} open${q.blocking ? " BLOCKING" : ""}: ${q.prompt}`);
+    if (q.status === "open") {
+      const done = q.kind === "review" ? (q.items?.length ?? 0) - reviewParts(q, q.draft).left : 0;
+      out.push(`- ${q.id} open${q.blocking ? " BLOCKING" : ""}: ${q.prompt}${done ? ` (${done}/${q.items!.length} reviewed so far)` : ""}`);
+    }
     else out.push(fmtAnswer(q));
   }
   return out.join("\n");

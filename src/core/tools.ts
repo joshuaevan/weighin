@@ -33,7 +33,7 @@ export function registerTools(server: McpServer, backend: Backend) {
     {
       title: "Queue questions for the human",
       description:
-        "Queue questions the human answers later on their phone. Kinds: choice, multi, rank, yesno, scale, text, matrix (options scored 1-5 per criterion). Give why, impact, and your rec so they can answer fast. File with project, col (the effort), and cat per question. Returns ids and a link. Do not wait: fetch with weighin_answers later.",
+        "Queue questions the human answers later on their phone. Kinds: choice, multi, rank, yesno, scale, text, matrix (options scored 1-5 per criterion), review (a long list of items the human keeps, edits, or rejects one by one: use it instead of many questions). Give why, impact, and your rec so they can answer fast. File with project, col (the effort), and cat per question. Returns ids and a link. Do not wait: fetch with weighin_answers later.",
       inputSchema: AskIn.shape,
     },
     wrap((i: AskInT) => backend.ask(i)),

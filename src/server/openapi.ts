@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ServerConfig } from "../core/config.ts";
-import { AnswerIn, AskIn, BriefIn, CaptureIn, LogIn } from "../core/schema.ts";
+import { AnswerIn, AskIn, BriefIn, CaptureIn, DraftIn, LogIn } from "../core/schema.ts";
 
 const schema = (s: z.ZodType) => z.toJSONSchema(s, { target: "openapi-3.0", unrepresentable: "any" });
 const body = (s: z.ZodType) => ({ required: true, content: { "application/json": { schema: schema(s) } } });
@@ -26,6 +26,7 @@ export function openapi(cfg: ServerConfig) {
       },
       "/api/sessions/{id}": { get: { summary: "Session with questions", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { 200: textOk } } },
       "/api/questions/{id}/answer": { post: { summary: "Answer a question (id S12.3)", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], requestBody: body(AnswerIn), responses: { 200: { description: "OK" } } } },
+      "/api/questions/{id}/draft": { post: { summary: "Save progress on a review question without answering it", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], requestBody: body(DraftIn), responses: { 200: { description: "OK" } } } },
       "/api/answers": { get: { summary: "Answers not yet read by an agent; marks them read unless peek=1", parameters: [q("session", "S12"), q("project", "slug"), q("peek", "1 to leave unread")], responses: { 200: textOk } } },
       "/api/decisions": {
         get: { summary: "Search decisions", parameters: [q("project", ""), q("q", "full text"), q("min", "minor|moderate|major|critical"), q("origin", "asked|chat|auto|compaction"), q("status", "active|superseded|reverted|all"), q("ref", "agent session ref"), q("unconfirmed", "1")], responses: { 200: { description: "OK" } } },

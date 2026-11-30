@@ -50,6 +50,7 @@ Every question should be answerable in under a minute on a phone.
 - Prefer `choice` over `text`. Give 2 to 5 options with `pros`/`cons`, one line each.
 - Use `matrix` when options trade off across 3 or more criteria: give `criteria` (with `weight`) and your proposed `scores` (1-5 per option per criterion). The human can rescore.
 - `rank` for priorities, `yesno` for gates, `scale` for "how much" calls.
+- Use `review` for a long list of small things to confirm or fix (copy, names, labels, a word list): pass them as `items` in one question. The human keeps, edits, or rejects each one, and you get back only what changed. Never split a list like that into one question per item.
 - Put shared background in the session `context`, not in every question. Write it so a fresh agent with no memory could understand it.
 - Order questions by how much they unblock.
 

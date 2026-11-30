@@ -49,7 +49,7 @@ Then, in any session, try: *"Let's plan the offline mode. Queue your questions i
 | Thing | Id | What it is |
 |---|---|---|
 | Session | `S12` | One brainstorm: a title, a project, a context blurb a stranger could follow, and its questions |
-| Question | `S12.3` | `choice`, `multi`, `rank`, `yesno`, `scale`, `text`, or `matrix`, with *why*, *what changes*, the agent's recommendation, a size, and a blocking flag |
+| Question | `S12.3` | `choice`, `multi`, `rank`, `yesno`, `scale`, `text`, `matrix`, or `review` (keep, edit, or reject each item in a long list), with *why*, *what changes*, the agent's recommendation, a size, and a blocking flag |
 | Decision | `D47` | What was decided, why, rejected alternatives, a highlighted trail, size, origin, who was involved, and its lineage |
 | Capture | `C3` | A transcript excerpt saved right before compaction, mined for decisions the agent didn't log |
 

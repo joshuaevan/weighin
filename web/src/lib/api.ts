@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { humanSignal, needsLogin } from "./store";
-import type { Capture, Category, Decision, DecisionDetail, Org, Question, Session, Size, Stats, Taxonomy } from "./types";
+import type { Capture, Category, Decision, DecisionDetail, Org, Question, Session, Size, Stats, Taxonomy, Verdict } from "./types";
 
 export class ApiError extends Error {
   status: number;
@@ -91,6 +91,7 @@ export const endpoints = {
   patchSession: (id: string, body: { title?: string; project?: string; col?: string | null }) =>
     api<Session>(`/api/sessions/${id}`, { method: "PATCH", body }),
   answer: (qid: string, body: AnswerBody) => api<Question>(`/api/questions/${qid}/answer`, { method: "POST", body }),
+  saveDraft: (qid: string, items: Record<string, Verdict | null>) => api<Question>(`/api/questions/${qid}/draft`, { method: "POST", body: { items } }),
   closeSession: (id: string) => api<Session>(`/api/sessions/${id}/close`, { method: "POST" }),
   reopenSession: (id: string) => api<Session>(`/api/sessions/${id}/reopen`, { method: "POST" }),
   decisions: (f: DecisionFilters & { limit?: number; offset?: number }) =>

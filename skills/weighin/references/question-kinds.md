@@ -1,6 +1,6 @@
 # Question kinds
 
-Every question accepts: `prompt` (required), `why`, `impact`, `rec`, `blocking`, `size`.
+Every question accepts: `prompt` (required), `why`, `impact`, `rec`, `blocking`, `size`, `cat`.
 Option keys default to A, B, C... in order. `rec` is an option key for option-based kinds.
 
 | kind | needs | answer the human gives |
@@ -13,7 +13,41 @@ Option keys default to A, B, C... in order. `rec` is an option key for option-ba
 | `text` | nothing | a string |
 | `matrix` | `options`, `criteria`, optional `scores` | `{ "pick": "A", "scores"?: {...}, "weights"?: [...] }` |
 
+| `review` | `items` (1 to 500): strings, or `{ text, note?, alts? }` | per item key: `{ "1": true, "2": "new text", "3": false }` |
+
 Any question can also come back as delegated ("you decide") or skipped.
+
+## Review: a long list in one question
+
+Use `review` when the human needs to go through many small things of the same kind (labels, names, taglines, error messages, a word list) and confirm or fix each one. One `review` question replaces dozens of yes/no questions.
+
+- `items` are keyed 1, 2, 3... in order unless you pass `k`. Put the wording you would ship as `text`.
+- `note` says where the item is used. `alts` are replacements the human can take with one tap.
+- Per item the human keeps it (`true`), replaces it (the new text), or rejects it (`false`: they don't want it and gave no replacement, so propose something else or drop it).
+- Their progress is saved as they go, so the question stays open until they finish the list.
+- `weighin_answers` lists only the changed and rejected items. Everything not listed was kept as written.
+
+```json
+{
+  "kind": "review",
+  "prompt": "Are these the right labels for the settings screen?",
+  "why": "They ship in the next build and I guessed at the tone.",
+  "items": [
+    "Notifications",
+    { "text": "Log out", "alts": ["Sign out"] },
+    { "text": "Purge local data", "note": "Destructive, shown in red", "alts": ["Clear saved games", "Reset this device"] }
+  ],
+  "cat": "naming"
+}
+```
+
+Comes back as:
+
+```
+- S14.1 Are these the right labels for the settings screen? → 1 kept, 1 changed, 1 rejected (D52)
+  2 "Log out" → "Sign out"
+  3 "Purge local data" → rejected
+```
 
 ## Example session
 
